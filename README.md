@@ -1,93 +1,101 @@
-# hmos2star2lte
+# hmos2dream2lte
 
-HarmonyOS 5 (OpenHarmony) userspace from a Huawei Pura 70 OTA, repackaged for the **Samsung Galaxy S9+ (star2lte,
-Exynos 9810)**. Fork of [tsryzenstech/hmos2sweet](https://github.com/tsryzenstech/hmos2sweet) (Apache-2.0, see
-NOTICE.md), which targets the Redmi Note 10 Pro (Snapdragon).
+HarmonyOS 5 (OpenHarmony) userspace from a Huawei Pura 70 OTA, repackaged for the **Samsung Galaxy S8+ (SM-G955F,
+dream2lte, Exynos 8895)** on a **mainline Linux 7.3 kernel**
+([proshiv85-byte/dream2lte-mainline](https://github.com/proshiv85-byte/dream2lte-mainline)).
 
-A very early prototype, modified for the sole purpose of booting, not stable and won't be.
+Forked from [MaddisHere/hmos2star2lte](https://github.com/MaddisHere/hmos2star2lte), which is a fork of
+[tsryzenstech/hmos2sweet](https://github.com/tsryzenstech/hmos2sweet) (Apache-2.0, see NOTICE.md).
 
-What changed compared to hmos2sweet:
-
-- no `super` partition: the HarmonyOS partitions are **ext4 image files** inside one big ext4 partition
-  (`SYSTEM`, device.json) and `hmos-preinit` attaches them as loop devices;
-- EROFS from the OTA is converted to ext4 (owners, modes and SELinux labels are kept);
-- `boot.img` is built from the phone's own boot.img header and command line (`--stock-boot`, `--kernel`);
-- install scripts use recovery + adb instead of fastboot;
-- only the hardware-independent patches are active; the Snapdragon ones are in `reference/sweet-patches/`.
-
-See [docs/PORTING_STATUS.md](docs/PORTING_STATUS.md) for what works and what has to be written, and
-[docs/KERNEL.md](docs/KERNEL.md) for the kernel side (patch in `src/kernel-star2lte/`).
+This is an early prototype. It boots to the lock screen and the launcher, but it is not stable and is not a daily
+driver. Keep TWRP and a backup of your stock firmware.
 
 ## Status
+
 | Feature | Status |
 | --- | --- |
-| Boot, boot animation, SceneBoard, launcher, setup wizard | ✅ Works |
-| Display, touch | ✅ Works |
-| Volume Up/Down/Power | ✅ Works |
-| Boot on S9 & N9 | ⚠️ Probably |
-| Boot on 4GB of RAM | ⚠️ Probably |
-| GPU | ❌ No |
-| Everything else | ❌ No |
+| Kernel (mainline 7.3 + dream2lte-mainline + OHOS patch) | ✅ Boots HarmonyOS |
+| Boot to lock screen / launcher | ✅ Works (first boot takes a few minutes) |
+| Display (DRM/KMS composer on exynos-drm) | ✅ Works, 1440x2960 at 60 Hz |
+| GPU (Mesa panfrost, Mali-G71) | ✅ render_service draws on the GPU (OpenGL ES) |
+| Touchscreen (STM FTS8), buttons | ✅ Works (touch after sleep: fixed in the kernel, being tested) |
+| Memory (4 GB) | ✅ zram swap from hmos-preinit, unneeded Huawei apps removed |
+| WiFi (BCM4361, brcmfmac) | 🔧 Driver and firmware in, being tested with HarmonyOS's WiFi service |
+| Bluetooth (BCM4361, hci_bcm) | 🔧 hci0 handed to the HarmonyOS stack, being tested |
+| Audio: loudspeaker, headphone jack | 🔧 ABOX + CS47L93 + MAX98506, tinyalsa HAL, being tested |
+| Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
+| Cameras, sensors, fingerprint, NFC, GPS | ❌ No |
+| Hardware video decoding (MFC) | ❌ The kernel driver works, HarmonyOS has no codec HAL for it yet |
 
+See [docs/PORTING_STATUS.md](docs/PORTING_STATUS.md) for the details of each part, and
+[docs/KERNEL.md](docs/KERNEL.md) for the kernel side.
+
+## How it works
+
+- **Kernel**: mainline 7.3 with the dream2lte-mainline patches and `src/kernel-dream2lte/0001-ohos-support-mainline.patch`
+  (ashmem, access token id, binder sender info, fs emulation, fs-verity stub, memcg v1 knobs, DRM auth, a `uname`
+  release override, a touchscreen resume fix, bring-up switches). S-Boot starts it through the dream2lte boot shim
+  (`kernel-out/shim.bin`). The command line is built into the kernel (`kernel_cmdline` in
+  `devices/dream2lte/device.json`).
+- **Images**: the HarmonyOS partitions are ext4 image files in `USERDATA/hmosimg/`. `hmos-preinit` (the ramdisk's
+  `/init`) loop-mounts them, sets up zram and starts HarmonyOS init. USERDATA is also HarmonyOS's `/data`. SYSTEM
+  (6.3 GB) is too small for the images, so it is not used.
+- **Display**: a DRM/KMS composer on exynos-drm (`/dev/dri/card0`) and a buffer allocator that gives scanout buffers
+  physically contiguous memory (the DECON has no IOMMU) and everything else dma-buf system heap memory (patch
+  `10-display-drm`).
+- **GPU**: Mesa panfrost for the Mali-G71 (`/dev/dri/renderD128`), with the dream2lte-mainline G71 derivative fix
+  (patch `11-gpu-mesa`).
+- **WiFi, Bluetooth, audio, video decoder**: kernel modules plus Samsung firmware taken from your phone's own VENDOR
+  partition (patch `30-modules-firmware`), a tinyalsa audio HAL (`31-audio`) and a Bluetooth vendor library that
+  hands the kernel's `hci0` to the HarmonyOS stack (`35-bluetooth`). The phone's own Bluetooth and WiFi addresses are
+  read from EFS at boot.
+- **Charger mode** is detected from the S-Boot boot mode that the shim passes in `/chosen/dream2lte,sboot-mode`.
 
 ## Building
-Full, step by step guide: [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md).                                                                                                          
 
-You must find a full OTA Update zip for the Pura 70 first                    
+Step-by-step guide: [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md). You need Linux, about 40 GB of free disk,
+the Huawei Pura 70 full OTA zip (`fetchfw.py`), and files from your own phone (made in TWRP, see below). Samsung's
+firmware is not redistributable, so it is never shipped here: the build takes it from your phone.
 
 ```
 tools/fetch_tools.sh                          # erofs tools (reads the OTA)
-scripts/build_kernel.sh                       # kernel -> kernel-out/Image, dtb.img   (docs/KERNEL.md)
-build/build_display.sh                        # display composer + ION allocator (after changing src/display)
-scripts/flash.sh backup                       # phone in TWRP: save the stock boot.img first
+scripts/flash.sh backup                       # phone in TWRP: stock BOOT, EFS, PERSISTENT, VENDOR -> backup/
+scripts/build_kernel.sh                       # kernel + modules -> kernel-out/   (needs the ACPM DVFS firmware)
+build/build_display.sh                        # display composer + allocator (needs the OTA sysroot + OH sources)
+build/build_ohos.sh                           # audio HAL, Bluetooth library, ...
+build/build_mesa.sh                           # Mesa panfrost (or GitHub Actions, docs/GITHUB_ACTIONS.md)
 scripts/build_rom.sh --ota update_full_base.zip --stock-boot backup/boot_stock.img
-scripts/flash.sh install                      # first time (then Wipe -> Format Data); later: flash.sh update
-scripts/flash.sh logs                         # pull the boot logs from the phone
 ```
-The GPU driver (Mesa llvmpipe + LLVM) is not built on your PC: GitHub Actions does it, see [docs/GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md). The libraries already in patches/11-gpu-mesa/files/ are used unless you replace them with a new build.
 
-Needs Linux/WSL with Python 3.8+, e2fsprogs >= 1.43 (mke2fs -d, debugfs, e2fsck), about 25 GB free. Before the first run, check the partition names in devices/star2lte/device.json against ls -l /dev/block/by-name in TWRP.
+Output in `out/`: `system.img`, `vendor.img`, `chip_prod.img`, `sys_prod.img`, `cust.img`, `patch.img`, `boot.img`,
+plus `install_clean.sh`, `update_keep_data.sh` and `get_logs.sh`.
 
-Output: system.img, vendor.img, ... as ext4, boot.img, install_clean.sh, update_keep_data.sh, get_logs.sh.
 ## Flashing
 
-!! The `SYSTEM` partition on the phone MUST be at least 11.3GB. !!                                                                                        
-!! RUN IN ORDER !!
-Replace "/path/to/...img" with your path!
+The images (about 9 GB) go into **USERDATA** (`hmosimg/`). The first install formats USERDATA and **erases all user
+data**. After that, **never use TWRP's Wipe -> Format Data**: it deletes the images too. SYSTEM is not touched.
+
 ```
-adb shell "mkdir -p /mnt/hmos && mount -t ext4 /dev/block/by-name/SYSTEM /mnt/hmos && mkdir -p /mnt/hmos/hmosimg"
-adb push /path/to/system.img /mnt/hmos/hmosimg
-adb push /path/to/vendor.img /mnt/hmos/hmosimg
-adb push /path/to/chip_prod.img /mnt/hmos/hmosimg
-adb push /path/to/sys_prod.img /mnt/hmos/hmosimg
-adb push /path/to/cust.img /mnt/hmos/hmosimg
-adb push /path/to/patch.img /mnt/hmos/hmosimg
-adb shell "sync; umount /mnt/hmos"
-adb push path/to/boot.img /tmp/boot.img
-adb shell "dd if=/tmp/boot.img of=/dev/block/by-name/BOOT bs=4096 && sync"
-adb shell reboot
+scripts/flash.sh check         # do the images fit, does boot.img fit in BOOT?
+scripts/flash.sh install       # first time: formats USERDATA (asks for YES), pushes the images, writes BOOT
+scripts/flash.sh update        # later builds: replaces the images and boot.img, keeps your data
+scripts/flash.sh boot          # only boot.img
+scripts/flash.sh restore-boot  # back to the stock kernel
 ```
+
+TWRP on the S8+ has no `/dev/block/by-name`, so the scripts use `/dev/block/platform/11120000.ufs/by-name/`. The boot
+shim is built with `DEV_RECOVERY=1`, so a crash or reset of the new kernel lands in TWRP.
 
 ## Getting logs
 
-Make sure to create hmos-logs folder first.                                                                                                                            
-
-WINDOWS:
-You can change the path! not restricted to just C:\
+hmos-preinit keeps the kernel log, decoded hilog and periodic snapshots (processes, devices, input, GPU, open files of
+the display services) on the CACHE partition. The kernel log of a crashed boot is in pstore. From TWRP:
 
 ```
-mkdir C:\hmos-logs
-adb shell "mkdir -p /tmp/c && mount -t ext4 /dev/block/by-name/CACHE /tmp/c"
-adb pull /tmp/c/hmos C:\hmos-logs\cache
-adb pull /sys/fs/pstore C:\hmos-logs\pstore
-adb shell "dmesg" > C:\hmos-logs\recovery_dmesg.txt
-adb pull /data/log/faultlog "C:\hmos-logs\faultlog"
-adb pull /data/log/hilog "C:\hmos-logs\hilog"
+scripts/flash.sh logs          # runs out/get_logs.sh, files appear in out/logs_<date>/
 ```
 
-LINUX:
-`get_logs.sh`. Boot logs are kept on the CACHE partition by hmos-preinit; `get_logs.sh` pulls them from recovery.
-
-## Credits:
-tsryzenstech                                                                                                                                                                                                                                          
-duhansysl
+## Credits
+- tsryzenstech (hmos2sweet)
+- duhansysl, MaddisHere (hmos2star2lte)
+- proshiv85-byte (dream2lte-mainline: kernel, boot shim, Mesa G71 fix, hardware notes)

@@ -50,39 +50,32 @@ Useful hilog tags:
 | Proximity | sweet's sensor is ultrasonic (handled by the audio DSP), not included |
 | HEVC video above 1920 px | limit in the media service, patch 40 is not enough |
 
-## Black screen (star2lte)
+## Black screen (dream2lte)
 
-The composer is the DECON/fb0 VDI (`src/display/composer`), not DRM. It appends every step to
-`/data/vendor/display/decon-hdi.log` (and `/dev/kmsg`):
+The composer is the DRM/KMS VDI (`src/display/composer`) on exynos-drm (`/dev/dri/card0`). Its trace lines go to
+`/dev/kmsg` (`DeconTrace`, `src/display/composer/src/hdi_trace.cpp`), and the allocator logs to hilog with the tag
+`D2lGralloc`. Work through these in order:
 
-```
-library loaded, pid ...
-CreateComposerVdiV1_1 (pid ...)
-opened /dev/graphics/fb0 as fd ... (kept open for the lifetime of the composer)
-FBIOGET_VSCREENINFO -> 0, 1440x2960
-panel 1440x2960, backlight /sys/class/backlight/panel/ max 44800
-FBIOBLANK(0) -> 0
-WIN_CONFIG first black frame ok
-SetDisplayPowerStatus 0 (was 0)      <- twice, from powermgr
-```
+1. **Kernel side**: boot with `hmos.fbtest=1`. hmos-preinit paints colour bars on `/dev/fb0` (exynos-drm fbdev) and
+   sets the backlight to maximum. No bars means a kernel/panel problem: look in `dmesg`/pstore for `exynos-drm`,
+   `decon` and `s6e3ha6`.
+2. **Permissions**: `/dev/dri/card0`, `/dev/dri/renderD128` and `/dev/dma_heap/system` must be 0666 (patch
+   10-display-drm). An `EACCES` from composer_host or render_service shows up in kmsg and hilog.
+3. **DRM master**: only composer_host may be master. The allocator drops master right after opening card0, and
+   `OHOS_DRM_AUTH_ALL` lets every client use the device. A failing `drmModeAtomicCommit`/`SetCrtc` with `EACCES`
+   means another process holds master.
+4. **Scanout buffer**: `D2lGralloc: ... -> cma` lines show the framebuffer target coming from exynos-drm CMA.
+   `no contiguous scanout buffer` means CMA is exhausted or the target did not have `HBM_USE_MEM_FB`, and the DECON
+   cannot read a heap buffer (no IOMMU).
+5. **GPU**: `ohos: using Mali-G71 GPU (panfrost)` in hilog (tag `MESA`) confirms the GPU path.
+   `no panfrost render node` means it fell back to CPU rendering (kms_swrast). If `eglInitialize` fails outright,
+   the Mesa libraries in patch 11 were not rebuilt for this port.
 
-- Missing/failed step: that ioctl or node is the bug (check permissions and the kernel log).
-- No `Commit`/`Present buf` lines after the power status: render_service never handed a frame to the composer.
-  In the 2026-11-16 boot hilog showed `utils_base: path (/system/lib64/libEGL_impl.so) to realpath error`
-  followed by `eglGetDisplay`/`eglCreateContext` and the `InitializeEglContext`/`SetUpGpuContext` warnings:
-  OpenHarmony's `libEGL.so` wrapper loads the vendor driver from `/vendor/lib64/chipsetsdk/`, and the OTA's
-  `libEGL_impl.so`/`libGLESv*_impl.so` are symlinks to `libhvgr_v200.so` (Huawei Maleoon). There is no GLES
-  driver for Mali-G72 in the OTA, so render_service cannot draw at all; patch 11-gpu-mesa (Mesa with the OHOS
-  EGL platform, `softpipe` first) is what has to come next.
-- Panel dark while composer_host runs: the Huawei `displayengine_device` driver listed in
-  `/etc/hdfconfig/hdf_default.hcb` opens fb0, issues its Kirin ioctls (`0x20`, `0x21`, `0x83a84413`, all
-  "invalid cmd" in kmsg) and closes; `decon_release()` calls `decon_disable()` on *every* close. Remove that
-  driver from the host config (or stop the panel-off in the kernel) before the panel can stay lit.
 - **Black after the boot animation** (sweet): if SceneBoard restarts in a loop with
   `GetDefaultDisplaySync: Get display info failed`, the window manager did not get the screen. Check that the
-  composer created a single display with id 0 (our `DeconDisplay::IsConnected()` must return true).
+  composer created a single display with id 0 (connector connected, mode 1440x2960@60).
 
-## Freeze loop, then a reset 20-30 s after the lock screen (star2lte)
+## Freeze loop, then a reset 20-30 s after the lock screen (seen on the earlier Samsung-kernel port)
 
 With the images installing again, the phone reaches the lock screen (about 15 min of boot) and then resets.
 `/data/log/faultlog/faultlogger/appfreeze-com.ohos.sceneboard-*` shows why:
@@ -110,9 +103,9 @@ panic in `pstore` and no reboot request in hilog, i.e. not a kernel panic and no
 
 First thing to check is therefore RenderService itself: `boot-N/snapN-stacks.txt` has the kernel stack and `wchan`
 of its threads, and Composer logs every 30th frame as `frame N: X ms since last, Y ms in present` - X is what
-RenderService takes, Y what the DECON composer takes. On 2026-11-18 composition ran at 0.75 fps with `softpipe`
-(no GPU driver); `RENDER_DIV` in `src/display/composer/src/decon_display.cpp` is the trade between sharpness and
-frame rate, and RenderService stops answering once a frame takes seconds.
+RenderService takes, Y what the composer takes. On the earlier Samsung-kernel port composition ran at 0.75 fps with `softpipe`
+(no GPU driver) and RenderService stopped answering once a frame took seconds. On dream2lte panfrost renders on the
+GPU, so this should not happen unless EGL fell back to software (see "Black screen" step 5).
 
 Note for log collection: preinit used to delete all logs at every boot start, so a crash-reboot (which starts a few
 seconds after the crash) always destroyed the evidence. It now rotates `kmsg-0...19`, keeps `pstore-N`/`boot-N` and

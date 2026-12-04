@@ -1,111 +1,99 @@
-# Kernel for HarmonyOS on star2lte
+# Kernel for HarmonyOS on dream2lte (Galaxy S8+, Exynos 8895)
 
-hmos2sweet ships a LineageOS 4.14 kernel with 18 patches (`src/kernel/patches/`). The S9+ has Samsung's 4.9
-kernel, so these patches have to be re-applied there. The build here takes the kernel as an input
-(`--kernel`), it does not build one.
-
-## What HarmonyOS needs from the kernel (from hmos2sweet's 0001-0018)
-
-| sweet patch | Needed on star2lte? |
-|---|---|
-| 0001 `/dev/access_token_id`, binder `GET_SENDER_INFO`/`ACCESS_TOKEN` ioctls, `hmos.*` options | yes, backport to 4.9 |
-| 0002 binderfs off, sysrq/noreboot | yes (check what the Samsung config already has) |
-| 0003 DRM auth for the HALs | only with a DRM display driver |
-| 0004/0005 emulated hmdfs/sharefs | yes |
-| 0006/0007 fs-verity stub | yes (installd enables code signing) |
-| 0009 binder one-way sender pid | yes |
-| 0012 `hmos.noreboot=1` | yes |
-| 0015 memcg: HarmonyOS memmgr files (hyperhold/zswapd) | yes |
-| 0018 reboot log | optional |
-| 0008, 0010, 0011, 0013, 0014 (firmware paths, icnss, WLAN BDF, SSR) | no: Qualcomm-specific |
-| 0016 vibrator, 0017 /sys/nfc | device specific |
-
-Also needed: ext4 and f2fs built in (the images are ext4, userdata f2fs), loop devices with
-`CONFIG_BLK_DEV_LOOP=y` (hmos-preinit uses `/dev/loop-control`), SELinux xattr support on ext4, and either
-EROFS or ext4 for the partition images (device.json uses ext4 so EROFS is not required).
-
-## Display
-
-Samsung's 4.9 kernel drives the panel through its own DECON/DPP stack with a vendor HWC interface, not DRM/KMS.
-`10-display` (hmos2sweet) is a DRM/KMS composer, so it cannot work here. Instead `src/display/composer/` is a
-composer VDI that talks to the vendor framebuffer:
-
-- `DeconFb` opens `/dev/graphics/fb0` once (never closes it: `decon_release()` in `decon_core.c` calls
-  `decon_disable()` on every close, not just the last one), reads the geometry with `FBIOGET_VSCREENINFO`
-  (1440x2960), powers the panel with `FBIOBLANK` and scans out the client target with
-  `S3CFB_WIN_CONFIG` = `_IOW('F', 209, struct decon_win_config_data)`.
-- The HDI client (render_service) composes every layer, so only one DECON window (state `2`, buffer) is used,
-  plus a colour window for the first "black frame" that leaves `DECON_STATE_INIT`.
-- Backlight is `/sys/class/backlight/panel/` (max 44800 on this panel); `max_brightness` scaling is in
-  `DeconFb::SetBacklight()`.
-
-The Huawei `displayengine_device` driver (`libdisplayengine_driver.z.so`, loaded by `composer_host` from
-`/etc/hdfconfig/hdf_default.hcb`) also opens fb0, issues its own Kirin DE ioctls (`0x20`, `0x21`, `0x83a84413`)
-and closes: every close disables the panel again. It must be removed from the host config (or the kernel must
-stop disabling on close) before the panel can stay lit under HarmonyOS.
-
-Bring-up trace: the VDI appends to `/data/vendor/display/decon-hdi.log` (created by
-`/etc/init/displayengine.cfg`) and to `/dev/kmsg`. A test boot shows the library loading, `CreateComposerVdiV1_1`,
-fb0 opened as fd 45, `1440x2960`, `FBIOBLANK(0)` and the first `WIN_CONFIG` all succeeding, two
-`SetDisplayPowerStatus(ON)` calls from the client - and no `Present` entry, i.e. render_service never commits a
-client buffer to the composer yet.
-
-Why nothing is presented: the same boot's hilog has `utils_base: path (/system/lib64/libEGL_impl.so) to realpath
-error` and then the `InitializeEglContext`/`SetUpGpuContext` warnings. OpenHarmony's `/system/lib64/libEGL.so` is a
-wrapper that loads the vendor driver from `/vendor/lib64/chipsetsdk/libEGL_impl.so` (+ `libGLESv*_impl.so`), and
-in the Huawei OTA those are symlinks to `libhvgr_v200.so`, the Maleoon GPU driver. There is no GLES implementation
-for Mali-G72 in the OTA, so render_service cannot create a context and produces no frame at all. A Mesa build with
-the OHOS EGL platform (`src/mesa/0001-mesa-ohos-platform-for-sweet.patch`, `build/build_mesa.sh`) is needed;
-start with the `softpipe`/`llvmpipe` gallium driver (no GPU kernel driver required, CPU rendering), then Panfrost
-only once the kernel has a panfrost DRM driver (the 4.9 Samsung kernel has the Mali vendor driver, not DRM).
-
-## Command line
-
-`--stock-boot` supplies the phone's own command line and header addresses; `device.json` appends
-`hmos.imgpart`, `hmos.imgdir`, `hmos.imgfs`, `hmos.logpart` and the generic `hmos.*` options. The stock
-`androidboot.*` entries are kept, so keep the S9+'s bootloader-required ones.
-
-## Findings from the phone (stock 4.9.118 config.gz + boot header, 2026-11-05)
-
-Boot header: v0, page size 2048, kernel 37.7 MB (uncompressed Image), ramdisk 3.1 MB, **dt_size 309248 inside boot.img**
-(the DTB/DTBO partitions exist too, but the loader also gets this table), kernel addr 0x10008000, ramdisk 0x11000000,
-tags 0x10000100, cmdline `buildvariant=userdebug`. `--stock-boot` must be the full boot.img: the device tree is reused.
-
-Already there: loop (8 devices, built in), ext4 + security + ACL, f2fs + security, SELinux, binder (binder, hwbinder,
-vndbinder), memcg, namespaces, devtmpfs, FUSE, ashmem, ION, dm-verity, Mali Bifrost r19p0 (vendor driver, not Panfrost).
-
-Missing, in order of importance: `CONFIG_DRM` (display is the Samsung DECON framebuffer: CONFIG_FB, EXYNOS_DECON_9810),
-EROFS (not needed, images are ext4), fs-verity, ZRAM (HarmonyOS memmgr/zswapd expects it), overlayfs,
-the OpenHarmony binder/access_token_id/hmdfs/sharefs patches. `CONFIG_AUDIT` is off (fine, `audit=0`).
-Samsung's FIVE/integrity is on; no RKP/TIMA/UH in this config, so a rebuilt kernel should boot.
-
-## Kernel: duhansysl/exynos9810-kernel (4.9.337) + OpenHarmony patch
-
-`src/kernel-star2lte/0001-ohos-support-exynos9810-4.9.337.patch` is a port of hmos2sweet's kernel patches
-0001, 0004-0007, 0009, 0012, 0015 and 0018 (4.14 -> 4.9.337). It applies cleanly to upstream commit `914eabe7b`
-(apollo V1.12, 2026-05-06) and the touched files compile with clang 18 (selinuxfs, reboot, fork, sysrq, ioctl,
-namespace, binder, accesstokenid, dm-ioctl, memcontrol). **Not booted.**
-
-Not ported on purpose: 0002/0003 (DRM display auth: this kernel has no DRM), 0008/0010/0011/0013/0014 (Qualcomm
-firmware, icnss and subsystem restart), 0016/0017 (sweet's vibrator and NFC chips; the S9+ has its own).
-`CONFIG_OHOS_DM_PARTNAME` stays off (the loop layout needs no dm names).
-
-Config: build `exynos9810_defconfig`, then merge `star2lte_defconfig`, then `arch/arm64/configs/vendor/ohos.config`
-(enables ACCESS_TOKENID, BINDER_SENDER_INFO, OHOS_FS_EMU, OHOS_FSVERITY_STUB, the bring-up switches, pstore, and
-turns ANDROID_PARANOID_NETWORK off). Merged, the config also has ZRAM, PSI, overlayfs, f2fs, SELinux develop,
-loop (48 devices) and Mali Bifrost r38p1.
+The kernel is mainline Linux 7.3 with the device patches of
+[proshiv85-byte/dream2lte-mainline](https://github.com/proshiv85-byte/dream2lte-mainline) (`patches/BASE`
+a804c5742bff + 60 patches, repo revision `01355fe5e10c2be963154aeddc28d20fef0e9e12`) and the OpenHarmony patch in
+`src/kernel-dream2lte/0001-ohos-support-mainline.patch` on top. `scripts/build_kernel.sh` does all of it:
 
 ```
-git clone https://github.com/duhansysl/exynos9810-kernel && cd exynos9810-kernel
-git checkout 914eabe7b            # the commit the patch was tested against
-git apply /path/to/0001-ohos-support-exynos9810-4.9.337.patch
-make exynos9810_defconfig
-scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/star2lte_defconfig arch/arm64/configs/vendor/ohos.config
-make olddefconfig
+ACPM_FW=/path/to/exynos8895_acpm_dvfs.fw scripts/build_kernel.sh    # -> kernel-out/shim.bin (+ Image, dtb, config)
+scripts/build_kernel.sh --configure                                 # stop after the configuration check
 ```
-(or put the three configs into the Apollo `apollo.sh` flow.) Notes from the build here: `make *_defconfig` runs
-`scripts/fetch-latest-wireguard.sh` and deletes `net/wireguard` if the download fails; run `touch net/wireguard/.check`
-first when building offline. The `KernelSU-Next` submodule must be present.
 
-The phone currently runs 4.9.118 with Mali r19p0 (older release of the same line): rebuild and flash this kernel
-together with its matching DTB, do not mix it with the stock DTB/DTBO partitions' vendor modules.
+Environment variables are documented at the top of the script (`KERNEL_WORK`, `D2L_REV`, `DEV_RECOVERY`, `LZ4`,
+`CROSS_COMPILE`, `JOBS`). It needs an aarch64-linux-gnu cross toolchain, bc, bison, flex, libssl-dev, libelf-dev,
+dtc and fdtput, lz4, and about 8 GB in the work directory.
+
+## Boot chain
+
+S-Boot cannot start a mainline arm64 Image. dream2lte-mainline solves this with a **boot shim** (`shim/`), a small
+blob that S-Boot loads as the "kernel" and that carries the Image and the DTB:
+
+- S-Boot loads boot.img: the shim at the kernel address, the HarmonyOS ramdisk at 0x89000000 and its own DTB
+  at 0x8a000000. **The ramdisk must therefore be under 16 MiB**; `lib/builder.py` checks this (`boot.max_ramdisk`).
+- The shim passes the real ramdisk through to the mainline DTB, copies S-Boot's boot mode into
+  `/chosen/dream2lte,sboot-mode` (hmos-preinit reads it to detect charger mode), and jumps to the Image.
+- S-Boot's command line and DTB are ignored. The command line is **built in** (`CONFIG_CMDLINE_FORCE`) and comes
+  from `kernel_cmdline` in `devices/dream2lte/device.json`. To change a kernel option, edit it there and rebuild the
+  kernel; `tools/repack_boot.py` can only change the `hmos.*` options that hmos-preinit reads from `/hmos.conf`.
+- boot.img is a v0 header plus Samsung's DTBH table. S-Boot refuses an image without the DTBH, which is why
+  `--stock-boot` must be your phone's full stock boot.img.
+- BOOT is 40 MiB (`boot.max_size`). When the Image is over 30 MB, the shim carries it LZ4-compressed, which adds about
+  15 s to boot because the shim unpacks it with the caches off. `LZ4=0/1` forces this either way.
+- `DEV_RECOVERY=1` (the default) makes every reset of the new kernel boot to TWRP: a panic (`panic=10`), the watchdog,
+  or `reboot`. Rebuild with `DEV_RECOVERY=0` once the system boots reliably.
+
+## ACPM firmware
+
+`exynos8895_acpm_dvfs.fw` is Samsung's DVFS plugin for the APM co-processor. The mainline `exynos-acpm` driver
+loads it before any filesystem exists, so it is built into the kernel (`CONFIG_EXTRA_FIRMWARE`). The file is not
+redistributable, so extract it from Samsung's S8/S8+ kernel source (opensource.samsung.com):
+
+```
+aarch64-linux-gnu-objcopy -I ihex -O binary <src>/firmware/exynos8895_acpm_dvfs.fw.ihex kernel-build/firmware/exynos8895_acpm_dvfs.fw
+```
+
+`ACPM_FW=none` builds without it. The kernel still boots, but CPU and GPU stay at the bootloader clocks.
+
+## The OpenHarmony patch
+
+`0001-ohos-support-mainline.patch` (30 files) ports hmos2sweet's kernel patches and the hmos2star2lte 4.9 backport
+to the 7.3 APIs, plus the dream2lte fixes (uname release override, touchscreen resume). Everything is under `menuconfig OHOS` (`drivers/ohos/Kconfig`) or the existing options:
+
+| Option | What | Notes on the mainline port |
+|---|---|---|
+| `OHOS_ASHMEM` | `/dev/ashmem` (removed from mainline in 5.18) | new driver on shmem, `mmap_prepare` / `vma_desc` API |
+| `ACCESS_TOKENID` | `/dev/access_token_id`, token/ftoken in `task_struct` | from the 4.9 patch |
+| `BINDER_SENDER_INFO` | binder `FEATURE_SET`, `GET_ACCESS_TOKEN`, `GET_SENDER_INFO` ioctls, one-way sender pid | uses `t->from_pid/from_tid` |
+| `OHOS_FS_EMU` | emulates hmdfs/sharefs mounts for storage_daemon with bind mounts | `path_mount`, `kern_path`, `filename_mkdirat` (no `set_fs`) |
+| `OHOS_FSVERITY_STUB` | accepts the fs-verity / code-sign enable ioctls | installd enables code signing |
+| `OHOS_MEMCG_KNOBS` | HarmonyOS memmgr files in memcg v1 (`memory.name`, app score, hyperhold knobs) | `cgroup_add_legacy_cftypes` |
+| `OHOS_DRM_AUTH_ALL` | every DRM file is authenticated; HALs can take and drop master | composer_host and render_service share card0 |
+| `OHOS_BRINGUP_NOREBOOT` | `hmos.noreboot=1`: userspace reboot requests are logged and ignored | bring-up |
+| `OHOS_BRINGUP_PERMISSIVE` | `hmos.permissive=1`: SELinux cannot be switched to enforcing | `enforcing_enabled()` |
+
+`src/kernel-dream2lte/ohos.fragment` contains the rest of the configuration. Binder uses misc devices and binderfs is
+off, because OpenHarmony init expects `/dev/binder`. It also enables SELinux, cgroups v1 (memcg, freezer), loop,
+ext4/f2fs/erofs, fs encryption, quota, zram, PSI, dma-heaps (system heap), pstore, the netfilter set that
+netsysnative uses, and exynos-drm plus panfrost built in. The build script checks the merged config and fails if a
+required option is missing.
+
+## Command line (devices/dream2lte/device.json)
+
+```
+console=tty0 loglevel=4 panic=10 log_buf_len=4M printk.devkmsg=on pstore.compress=none
+clk_ignore_unused pd_ignore_unused hardware=samsungexynos8895 default_boot_device=soc@0/11120000.ufs
+loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware
+```
+
+- `hardware=` sets `ohos.boot.hardware`, which init uses to pick `/vendor/etc/init.<hardware>.cfg` and
+  `fstab.<hardware>`.
+- OpenHarmony ueventd creates `/dev/block/by-name` only for the device that `default_boot_device=` names. With a
+  mainline DT the UFS controller is `/sys/devices/platform/soc@0/11120000.ufs`.
+- `clk_ignore_unused pd_ignore_unused` keep the clocks and power domains that S-Boot left on (display, UFS) running
+  while drivers without full clock descriptions probe.
+
+## Display and GPU on mainline
+
+- **exynos-drm** (`DRM_EXYNOS8895_DECON`) provides `/dev/dri/card0`: one DECON-F CRTC driving the S6E3HA6 panel,
+  1440x2960, a single primary plane (XRGB/ARGB/XBGR/ABGR8888, immutable zpos), real vblank interrupts, **no
+  IOMMU**. Scanout buffers must therefore be physically contiguous (CMA pool, 256 MB), so the allocator takes
+  only the composer's framebuffer target from exynos-drm dumb buffers. Backlight is
+  `/sys/class/backlight/panel` (0..2916).
+- **panfrost** drives the Mali-G71 MP20 (`/dev/dri/renderD128`) with its own MMU and reads any dma-buf.
+- `CONFIG_DRM_FBDEV_EMULATION` provides `/dev/fb0` for `hmos.fbtest=1` (hmos-preinit colour bars).
+
+## Not ported
+
+From hmos2sweet's patches: 0008/0010/0011/0013/0014 (Qualcomm firmware, icnss, subsystem restart), 0016/0017
+(sweet's vibrator and NFC). `OHOS_DM_PARTNAME` is not needed because the loop layout needs no dm names. 

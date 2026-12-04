@@ -1,5 +1,9 @@
 # How the port works
 
+> **dream2lte note:** this page describes the original hmos2sweet port (Redmi Note 10 Pro, Snapdragon, LineageOS
+> kernel). The userspace parts still apply. For the Galaxy S8+ kernel, display and GPU, see [KERNEL.md](KERNEL.md),
+> and for the state of each patch, see [PORTING_STATUS.md](PORTING_STATUS.md).
+
 ## Starting point
 
 - **Donor**: Huawei Pura 70 (Kirin 9010), HarmonyOS 5.1 = OpenHarmony 5.0/5.1 + Huawei services.

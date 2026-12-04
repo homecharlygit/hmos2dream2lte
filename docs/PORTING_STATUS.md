@@ -1,71 +1,64 @@
-# star2lte (Galaxy S9+) porting status
+# dream2lte (Galaxy S8+) porting status
 
-Derived from hmos2sweet's patch list. "Reference" patches live in `reference/sweet-patches/` and are NOT loaded;
-they show how the sweet (Snapdragon 732G) port solved the same problem.
+HarmonyOS 5 userspace (Pura 70 OTA) on the Galaxy S8+ with mainline Linux 7.3 (dream2lte-mainline). "Reference"
+code lives in `reference/` and is not built or loaded.
 
-Legend: ✅ kept as is · 🔧 kept, needs a check · 🆕 must be written for Exynos 9810 · ❌ dropped
+Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 still to be written · ❌ not possible yet
+
+## Kernel
+
+| Piece | State |
+|---|---|
+| dream2lte-mainline + OHOS patch (`src/kernel-dream2lte/`) | ✅ boots HarmonyOS |
+| ashmem, access token id, binder sender info, fs emu, fs-verity stub, memcg knobs, DRM auth | ✅ used by HarmonyOS |
+| `uname` release 5.10.0 (`CONFIG_OHOS_UNAME_RELEASE`, `hmos.uname=`) | ✅ libuv in the apps uses io_uring on newer releases, which the app seccomp filter kills (SIGSYS) |
+| ACPM DVFS firmware (built in) | ✅ CPU and GPU DVFS, needed by panfrost |
+| touchscreen resume (stmfts) | 🔧 sensing is switched back on after s2idle (it stayed off: dead touch after the first sleep) |
+| modules (`kernel-out/modules`) | 🔧 WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
 
 ## Build pipeline
 
 | Piece | State |
 |---|---|
-| OTA extraction (`lib/hwota.py`, EROFS read) | ✅ unchanged |
-| ext4 images instead of EROFS (`lib/erofs.py`, debugfs for owners/modes/SELinux labels) | ✅ tested on a synthetic tree (e2fsck clean) |
-| Device config (`devices/star2lte/device.json`) | 🔧 partition names are guesses (UPPER case as on Samsung): check `ls -l /dev/block/by-name` in TWRP |
-| boot.img from the stock header (`--stock-boot`, `--kernel`) | ✅ round-trip tested on a synthetic header; 🔧 real S9+ boot.img untested |
-| hmos-preinit loop-image mode (no `super`) | 🔧 compiles (syntax check on x86); never run on a device |
-| Install scripts (TWRP + adb, dd to BOOT) | 🔧 generated, `sh -n` clean, never run on a device |
+| OTA extraction, EROFS -> ext4 | ✅ |
+| `devices/dream2lte/device.json` | ✅ partition names from the S8+ GPT (TWRP: `/dev/block/platform/11120000.ufs/by-name`) |
+| boot.img: shim + ramdisk + stock DTBH | ✅ |
+| hmos-preinit: loop images from USERDATA, zram, charger mode, EFS addresses, diagnostics snapshots | ✅ |
+| Install scripts (TWRP + adb) | ✅ install, update, boot, logs |
+| Patch hooks can edit chip_prod (`"edits"` in patch.json) | ✅ |
 
 ## Patches
 
-| Patch | State | Notes for star2lte |
+| Patch | State | Notes |
 |---|---|---|
-| 00-core | 🔧 | preinit + fstab now come from device.json; kernel is external (see KERNEL.md) |
-| 15-no-crash-reboot | ✅ | pure HarmonyOS userspace |
-| 20-userauth-no-tee, 21-huks-software, 46-pin-lock | ✅ | no TEE on this phone either |
-| 37-kirin-daemons-off | ✅ | removes Kirin-only daemons and their 5 s waits |
-| 41-chipset-vsync-stub | ✅ | stops render_service polling the Kirin camera vsync service |
-| 50-remove-setup-wizard, 60-debug-tools | ✅ | needed until Wi-Fi works |
-| 10-display | 🆕 | DECON composer VDI written against the vendor fbdev (`S3CFB_WIN_CONFIG`), see KERNEL.md; the Huawei DE driver in `composer_host` still powers the panel off on fb0 close |
-| 11-gpu-mesa | 🆕 | Mali-G72 (Bifrost): Panfrost instead of freedreno; redo the OHOS EGL/YUV patches against it |
-| 12-display-geometry, 13-refresh-120hz | 🆕 | regenerate for 1440x2960, 60 Hz, cutout-free panel; the hooks are the template |
-| 14-boot-performance, 16-performance | 🆕 | same idea, Exynos cpufreq/devfreq paths |
-| 36-thermal, 38-usb, 33-haptics | 🆕 | Samsung sysfs nodes and USB controller |
-| 30-remoteproc | ❌ | Qualcomm-only (qrtr, rmtfs, tqftpserv, pd-mapper); no Exynos equivalent |
-| 31-audio | 🆕 | tinyalsa VDI is reusable; mixer paths and the DSP/codec bring-up are Samsung's |
-| 32-wifi, 35-bluetooth | 🆕 | Broadcom (bcmdhd, BT over UART) instead of WCN3990 |
-| 34-sensors-pd, 39-sensors-hal | 🆕 | Samsung sensor hub instead of the Snapdragon Sensor Core |
-| 42-ril | 🆕 | largest item: Samsung IPC modem instead of QMI |
-| 44-gnss, 45-nfc | 🆕 | Broadcom GNSS, Samsung NFC chip |
-| 47-camera | 🆕 | needs its own bridge to Samsung's camera HAL |
-| 43-consumer-ir | ❌ | the S9+ has no IR blaster |
-| 22-camera-daemon-idle | 🆕 | add back together with a camera patch |
-| 40-hevc-4k-experimental | ❌ | had no effect on sweet either |
+| 00-core | ✅ | fstab from device.json, `/dev/block/by-name` through `default_boot_device` |
+| 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame) |
+| 11-gpu-mesa | ✅ | Mesa panfrost + G71 derivative fix, `persist.sys.graphic.GpuApitype 0` (no Vulkan driver) |
+| 15-no-crash-reboot, 20-userauth-no-tee, 21-huks-software, 46-pin-lock | ✅ | userspace only |
+| 37-kirin-daemons-off, 41-chipset-vsync-stub | ✅ | userspace only |
+| 50-remove-setup-wizard | ✅ | the setup wizard needs a network |
+| 51-trim-huawei-apps | ✅ | 4 GB RAM: Huawei cloud, AI, health, wallet, music, games... removed |
+| 30-modules-firmware | 🔧 | modules + Samsung firmware from the phone's VENDOR dump, WiFi MAC from EFS |
+| 31-audio | 🔧 | tinyalsa HAL for the dream2lte card: loudspeaker / headphones, 48 kHz, no capture |
+| 35-bluetooth | 🔧 | hci0 through an HCI user channel, bridged to H4; address from EFS |
+| 60-debug-tools | ✅ | off by default |
+| 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
+| 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |
+| media codec HAL for s5p-mfc | 🆕 | the kernel decodes H.264/HEVC/VP8/VP9, HarmonyOS needs a codec HDI on V4L2 |
+| microphones, earpiece, calls, cameras, sensors, fingerprint, NFC, GPS | ❌ | not supported by the mainline kernel for this phone yet |
 
-## Bring-up findings (as of 2026-11-16)
+## Findings
 
-The phone boots HarmonyOS 5.0 userspace from the loop images and stays up; SceneBoard, apps and the HDF hosts
-start. What had to change in `device.json`/the patches and what is still open:
-
-| Symptom | Cause | State |
-|---|---|---|
-| `init` stops, "policy magic/version mismatch" | the OTA `policydb` is v31, the 4.9 kernel knew v30 | ✅ kernel patch accepts v31, `load_policy success` |
-| `/data` mount fails with f2fs | TWRP/userdata on this phone is ext4 | ✅ `"data": {"fs": "ext4"}` |
-| second-stage mounts fail, no `/dev/block/by-name` | HarmonyOS ueventd never populates it | ✅ fstab uses `/dev/block/platform/11120000.ufs/by-name/...` (`by_name_dir`) |
-| boot times out writing logs to the 7.6 MB CACHE | log budget larger than the partition | ✅ preinit caps the copy at the free space (`free_kb()`) |
-| reboots ~10 s after `boot` | the `boot`-triggered `stop watchdog_service` job | ✅ removed, only `bootevent.boot.completed=true` stops it |
-| screen black at full brightness | DECON was disabled: Huawei DE driver closes fb0 (`decon_release` -> `decon_disable`); composer never presents a frame | 🔧 fb0 kept open, geometry/WIN_CONFIG/backlight verified; `composer_host` DE driver and the missing client commit remain |
-| render_service never commits a frame | no GLES driver for Mali-G72: `libEGL_impl.so`/`libGLESv*_impl.so` in the OTA are symlinks to Huawei's `libhvgr_v200.so` (Maleoon), EGL init fails | ❌ patch 11-gpu-mesa: Mesa + OHOS EGL platform, `softpipe` first (CPU), Panfrost only with a kernel DRM driver |
-| lock screen reached after ~15 min, reset 20-30 s later | SceneBoard UI thread blocked 6 s in `requestSystemSceneSession` (sync event), handled on `OS_SceneSession` which is stuck in `RSRenderServiceConnectionProxy::CreateNodeAndSurface`: RenderService does not answer | 🔧 softpipe at 0.75 fps; `RENDER_DIV` lowered render resolution, composer frame timing + RenderService stacks are logged (`docs/TROUBLESHOOTING.md`) |
-
-Logs: CACHE `boot-N/snap*` and `kmsg-*.log` (preinit), `/data/vendor/display/decon-hdi.log` (composer VDI),
-`/data/log/hilog/hilog.*.gz` (persister; decode with `tools/_hilog_decode.py`, no args needed for records whose
-format string is in the persister dictionary).
-
-## Suggested order
-
-1. Kernel boots to hmos-preinit with the images found (log on CACHE).
-2. Display: any picture from SceneBoard, software rendering first.
-3. Panfrost GPU, touch.
-4. Wi-Fi (needed for the setup wizard, or keep patch 50 on), audio.
-5. Modem, sensors, camera last.
+- The display has no IOMMU: buffers that exynos-drm scans out must be physically contiguous (CMA). AddFB2 returns
+  EINVAL for anything else.
+- panfrost probes only after the ACPM firmware is up (`firmware:power-management`), so the DVFS firmware is built in.
+- The libuv in HarmonyOS apps uses io_uring when the kernel release is 5.10.186 or newer; the app seccomp filter does
+  not allow it and every app died with SIGSYS. The kernel reports 5.10.0.
+- HarmonyOS's memory manager never enables zram here; without swap the 4 GB phone ran out of memory after ~20 min.
+- HarmonyOS suspends to s2idle about a minute after the screen goes off. Drivers must restore their state on resume
+  (the touchscreen did not).
+- The non-community composer service moves the acquire fence fd into the composer VDI and does not take ownership of
+  the release fences it gets back.
+- The OTA `libEGL_impl.so`/`libGLESv*_impl.so` are symlinks to Huawei's Maleoon driver. Patch 11 replaces them.
+- The `boot`-triggered `stop watchdog_service` job reboots the phone, so 00-core removes it.
+- CACHE is small: preinit caps its log copy at the free space.

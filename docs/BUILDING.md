@@ -1,5 +1,9 @@
 # Rebuilding the binaries
 
+> **dream2lte note:** this page describes the original hmos2sweet port (Redmi Note 10 Pro, Snapdragon, LineageOS
+> kernel). The userspace parts still apply. For the Galaxy S8+ kernel, display and GPU, see [KERNEL.md](KERNEL.md),
+> and for the state of each patch, see [PORTING_STATUS.md](PORTING_STATUS.md).
+
 `hmos2sweet.py` uses the binaries already built in `prebuilt/` and `patches/*/files/`. Rebuilding them is only
 needed if you change the sources in `src/`. All scripts are in `build/` and read their settings from
 `build/env.sh`.

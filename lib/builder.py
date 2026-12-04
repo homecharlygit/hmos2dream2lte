@@ -71,6 +71,15 @@ class Build:
         self.blobs_dir = os.path.join(self.work, "sweet_blobs")
 
     # ------------------------------------------------------------- inputs
+    def check_patch_files(self):
+        """Fail before the long OTA extraction when a selected patch's binaries were never built."""
+        hints = {"10-display-drm": "build/build_display.sh", "11-gpu-mesa": "build/build_mesa.sh or GitHub Actions"}
+        for p in self.patches:
+            missing = [f["src"] for f in p["vendor_files"] or [] if not os.path.isfile(p.file(f["src"]))]
+            if missing:
+                die("patch %s: missing %s (build it with %s, or leave the patch out)"
+                    % (p.id, ", ".join(missing), hints.get(p.id, "the matching build/ script")))
+
     def extract_ota(self):
         step("Extracting the HarmonyOS OTA (%s)" % (self.ota.version or os.path.basename(self.ota.path)))
         names = [n for n in SUPER_PARTS + ["ramdisk"] if self.ota.has(n)]
@@ -146,12 +155,25 @@ class Build:
         init["services"] += frag.get("services", [])
         ueventd += p["ueventd"] or []
         if p["hook"]:
+            mod = self._hook(p)
+            if hasattr(mod, "apply"):
+                mod.apply(Context(self, p))
+        for rel in p["system_remove"] or []:
+            self._remove_from(self.system_tree(), "system", rel)
+
+    def _hook(self, p):
+        """The patch's hook.py, loaded once (apply(ctx) for vendor, edit_partition(name, tree, ctx) for the others)."""
+        cache = self.__dict__.setdefault("_hooks", {})
+        if p.id not in cache:
             spec = importlib.util.spec_from_file_location("hook_" + p.id.replace("-", "_"), p.file(p["hook"]))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            mod.apply(Context(self, p))
-        for rel in p["system_remove"] or []:
-            self._remove_from(self.system_tree(), "system", rel)
+            cache[p.id] = mod
+        return cache[p.id]
+
+    def _part_editors(self, part):
+        """Patches whose hook edits this partition (patch.json "edits": ["chip_prod", ...])."""
+        return [p for p in self.patches if p["hook"] and part in (p["edits"] or [])]
 
     def _remove_from(self, tree, part, rel):
         """Delete a path from an extracted partition tree, keeping a copy in out/removed/<part>/."""
@@ -217,9 +239,9 @@ class Build:
         if not os.path.isfile(preinit):
             die("prebuilt/ramdisk/init (hmos-preinit) is missing: run build/build_preinit.sh first")
         if not self.kernel or not os.path.isfile(self.kernel):
-            die("the device kernel is needed to build boot.img: pass --kernel (Image.gz-dtb for header v0/v1)")
+            die("the device kernel is needed to build boot.img: pass --kernel (kernel-out/shim.bin from scripts/build_kernel.sh)")
         if not self.stock_boot or not os.path.isfile(self.stock_boot):
-            die("pass --stock-boot: the phone's own boot.img, for header values and the kernel command line")
+            die("pass --stock-boot: the phone's own boot.img, for header values and its DTBH table")
         tpl = bootimg.parse_header(self.stock_boot)
         dtb = self.dtb
         if tpl["dt_size"] and not dtb:
@@ -228,9 +250,19 @@ class Build:
                 fh.write(bootimg.extract_dt(self.stock_boot, tpl))
         cmdline = (tpl["cmdline"] + " " + self.dev.kernel_cmdline_extra()).strip()
         rd = bootimg.build_ramdisk(self.images["ramdisk"], preinit, conf=self.dev.kernel_cmdline_extra())
+        max_rd = self.dev.boot.get("max_ramdisk")
+        if max_rd and len(rd) > max_rd:
+            die("ramdisk is %d bytes, the bootloader only has room for %d" % (len(rd), max_rd))
         bootimg.build_boot_from_template(tpl, self.kernel, rd, cmdline, os.path.join(self.out, "boot.img"),
                                          dtb=dtb, samsung_trailer=self.dev.boot.get("samsung_trailer", True))
-        info("command line: " + cmdline)
+        max_img = self.dev.boot.get("max_size")
+        size = os.path.getsize(os.path.join(self.out, "boot.img"))
+        if max_img and size > max_img:
+            die("boot.img is %d bytes, larger than the %d byte BOOT partition (build the kernel with LZ4=1)" % (size, max_img))
+        if self.dev.kernel_cmdline:
+            info("kernel command line is built in: " + self.dev.kernel_cmdline)
+        else:
+            info("command line: " + cmdline)
 
     # ------------------------------------------------------------ others
     def copy_untouched(self):
@@ -240,7 +272,8 @@ class Build:
                 continue
             dst = os.path.join(self.out, n + ".img")
             drop = [rel for p in self.patches for rel in (p[n + "_remove"] or [])]
-            if not drop and (self.dev.fs == "erofs" or erofs.fs_type(self.images[n]) == self.dev.fs):
+            editors = self._part_editors(n)
+            if not drop and not editors and (self.dev.fs == "erofs" or erofs.fs_type(self.images[n]) == self.dev.fs):
                 try:             # already in the wanted filesystem (HarmonyOS 5 ships some partitions as ext4)
                     os.link(self.images[n], dst)
                 except OSError:
@@ -250,6 +283,9 @@ class Build:
                 t.extract()
                 for rel in drop:
                     self._remove_from(t, n, rel)
+                for p in editors:
+                    info("[%s] editing %s" % (p.id, n))
+                    self._hook(p).edit_partition(n, t, Context(self, p))
                 self._build_tree(t, n)
                 rmtree(t.work)
             info("%-10s %s" % (n, human(os.path.getsize(dst))))

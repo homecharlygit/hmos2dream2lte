@@ -18,16 +18,20 @@ HMOS_PARTS = ["system", "vendor", "chip_prod", "sys_prod", "cust", "patch", "ver
 
 def _sh_body(dev, parts, clean):
     host, d = dev.host_partition, dev.image_dir
-    s = ['H=$(adb shell "ls /dev/block/by-name/%s /dev/block/bootdevice/by-name/%s 2>/dev/null | head -n 1" | tr -d \'\\r\')'
-         % (host, host),
+    s = ['H=$(adb shell "ls /dev/block/by-name/%s /dev/block/bootdevice/by-name/%s /dev/block/platform/*/by-name/%s 2>/dev/null | head -n 1" | tr -d \'\\r\')'
+         % (host, host, host),
          '[ -n "$H" ] || { echo "partition %s not found: list /dev/block/by-name from recovery and fix devices/%s/device.json"; exit 1; }'
          % (host, dev.name),
-         'B=$(adb shell "ls /dev/block/by-name/%s /dev/block/bootdevice/by-name/%s 2>/dev/null | head -n 1" | tr -d \'\\r\')'
-         % (dev.part_name("boot"), dev.part_name("boot")),
+         'B=$(adb shell "ls /dev/block/by-name/%s /dev/block/bootdevice/by-name/%s /dev/block/platform/*/by-name/%s 2>/dev/null | head -n 1" | tr -d \'\\r\')'
+         % (dev.part_name("boot"), dev.part_name("boot"), dev.part_name("boot")),
          '[ -n "$B" ] || { echo "boot partition not found"; exit 1; }',
          'echo "host partition: $H   boot partition: $B"']
+    if dev.host_is_data:
+        # TWRP keeps /data (and /sdcard on top of it) mounted: release it before formatting or mounting again
+        s.append('adb shell "twrp unmount /data >/dev/null 2>&1; umount /sdcard /data 2>/dev/null; true"')
     if clean:
-        s.append('adb shell "umount /mnt/hmos 2>/dev/null; mke2fs -t ext4 -F -L hmosimg $H" || exit 1')
+        s.append('adb shell "umount /mnt/hmos 2>/dev/null; mke2fs -t ext4 -F -L %s $H" || exit 1'
+                 % ("data" if dev.host_is_data else "hmosimg"))
     s += ['adb shell "mkdir -p /mnt/hmos && mount -t %s $H /mnt/hmos && mkdir -p /mnt/hmos/%s" || exit 1' % (dev.host_fs, d)]
     for p in parts:
         s.append('echo "pushing %s.img"; adb push "$OUT/%s.img" /mnt/hmos/%s/%s.img.new && '
@@ -40,15 +44,24 @@ def _sh_body(dev, parts, clean):
 def write(out, parts, summary, dev):
     parts = [p for p in HMOS_PARTS if p in parts]
     ud = dev.part_name("userdata")
+    ud_fs = (dev.parts.get("userdata") or {}).get("fs", "ext4")
 
-    sh = ["#!/bin/sh", "# GENERATED for %s - not yet tested on a phone." % dev.title,
-          "# CLEAN INSTALL: formats the '%s' partition (%s) and writes boot.img." % (dev.host_partition, dev.host_fs),
-          "# Phone in recovery (TWRP/OrangeFox) with adb. Afterwards wipe/format DATA in the recovery",
-          "# (%s must be a fresh f2fs) before the first boot." % ud,
+    if dev.host_is_data:
+        head = ["# CLEAN INSTALL: formats '%s' (user data AND image host, %s), pushes the images, writes boot.img."
+                % (dev.host_partition, dev.host_fs),
+                "# Phone in recovery (TWRP/OrangeFox) with adb. Do NOT use Format Data afterwards: it deletes the images."]
+        warn = "This ERASES ALL USER DATA on %s (internal storage, photos, apps)." % dev.host_partition
+        done = 'echo "Done. Reboot the phone (do not format data in the recovery)."'
+    else:
+        head = ["# CLEAN INSTALL: formats the '%s' partition (%s) and writes boot.img." % (dev.host_partition, dev.host_fs),
+                "# Phone in recovery (TWRP/OrangeFox) with adb. Afterwards wipe/format DATA in the recovery",
+                "# (%s must be a fresh %s) before the first boot." % (ud, ud_fs)]
+        warn = "This ERASES the %s partition (Android system)." % dev.host_partition
+        done = 'echo "Done. Format data in the recovery now, then reboot."'
+    sh = ["#!/bin/sh", "# GENERATED for %s - not yet tested on a phone." % dev.title] + head + [
           'OUT=$(dirname "$0")',
-          'printf "This ERASES the %s partition (Android system). Type YES to continue: "; read OK; [ "$OK" = YES ] || exit 1' % dev.host_partition,
-          "adb wait-for-recovery"] + _sh_body(dev, parts, True) + [
-          'echo "Done. Format data in the recovery now, then reboot."']
+          'printf "%s Type YES to continue: "; read OK; [ "$OK" = YES ] || exit 1' % warn,
+          "adb wait-for-recovery"] + _sh_body(dev, parts, True) + [done]
     open(os.path.join(out, "install_clean.sh"), "w").write("\n".join(sh) + "\n")
 
     up = ["#!/bin/sh", "# GENERATED for %s - not yet tested on a phone." % dev.title,
@@ -67,6 +80,7 @@ def write(out, parts, summary, dev):
         text = open(os.path.join(REPO, "flash", f), newline="").read()
         text = text.replace("by-name/cache", "by-name/" + (dev.part_name("cache") or "cache"))
         text = text.replace("by-name/userdata", "by-name/" + ud)
+        text = text.replace("-t f2fs", "-t " + ud_fs)
         open(os.path.join(out, f), "w", newline="").write(text)
     for f in os.listdir(out):
         if f.endswith(".sh"):

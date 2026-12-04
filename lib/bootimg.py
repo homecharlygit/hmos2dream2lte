@@ -126,7 +126,7 @@ def parse_header(path):
     (kernel_size, kernel_addr, ramdisk_size, ramdisk_addr, second_size, second_addr, tags_addr, page_size,
      header_version, os_version) = struct.unpack_from("<10I", raw, 8)
     dt_size = 0
-    if header_version > 2:      # v0 header: this word is dt_size (the S9+ has a 300 KB device tree here)
+    if header_version > 2:      # v0 header: this word is dt_size (Samsung Exynos boot.img: the DTBH table)
         dt_size, header_version = header_version, 0
     name = raw[48:64].split(b"\0")[0]
     cmd = raw[64:576].split(b"\0")[0] + raw[608:1632].split(b"\0")[0]

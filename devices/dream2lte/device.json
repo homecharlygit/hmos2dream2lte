@@ -1,0 +1,46 @@
+{
+  "name": "dream2lte",
+  "title": "Samsung Galaxy S8+ (SM-G955F, Exynos 8895)",
+  "hardware": "samsungexynos8895",
+  "_note": "Partition names (GPT labels) as on the stock S8+: BOOT=sda7, SYSTEM, VENDOR, CACHE, HIDDEN, EFS, USERDATA=sda27 (sda28 on some units). Check with ls -l /dev/block/by-name in TWRP. No super partition.",
+  "storage": {
+    "mode": "loop",
+    "fs": "ext4",
+    "host_partition": "USERDATA",
+    "host_fs": "ext4",
+    "dir": "hmosimg",
+    "headroom_pct": 8,
+    "slack_mb": 64,
+    "_note": "The images (~11 GB) are files in USERDATA/hmosimg, next to HarmonyOS's own /data (SYSTEM is only ~6.3 GB). hmos-preinit mounts USERDATA read-write (hmos.imghostrw=1), attaches the images as loop devices, and init's later /data mount reuses that superblock; /data therefore gets no fsck. Never use TWRP's Format Data: it deletes the images (flash.sh install formats USERDATA itself). The mainline kernel has EROFS, so fs=erofs also works (smaller images, no conversion) if mkfs.erofs is available."
+  },
+  "partitions": {
+    "boot": "BOOT",
+    "userdata": {
+      "name": "USERDATA",
+      "fs": "ext4",
+      "_note": "Holds the images too (storage.host_partition). install_clean.sh formats it as ext4 once: the stock data is encrypted with keys in Samsung's TEE, which mainline cannot reach."
+    },
+    "cache": {
+      "name": "CACHE",
+      "fs": "ext4",
+      "mount": "/log"
+    }
+  },
+  "boot": {
+    "template": "stock",
+    "samsung_trailer": true,
+    "max_size": 41943040,
+    "max_ramdisk": 16777216,
+    "_note": "boot.img = dream2lte boot shim (Image + DTB, scripts/build_kernel.sh) + HarmonyOS ramdisk + the DTBH table of the stock boot.img (S-Boot refuses images without one). S-Boot loads the ramdisk at 0x89000000 and its DTB at 0x8a000000: the ramdisk must stay below 16 MiB. The header command line is ignored (CONFIG_CMDLINE_FORCE)."
+  },
+  "_note_by_name": "On mainline the UFS host is /sys/devices/platform/soc@0/11120000.ufs. HarmonyOS ueventd creates /dev/block/platform/soc@0/11120000.ufs/by-name/* always, and /dev/block/by-name/* when default_boot_device on the command line names that controller.",
+  "by_name_dir": "/dev/block/by-name",
+  "kernel_cmdline": "console=tty0 loglevel=4 panic=10 log_buf_len=4M printk.devkmsg=on pstore.compress=none clk_ignore_unused pd_ignore_unused hardware=samsungexynos8895 default_boot_device=soc@0/11120000.ufs loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware",
+  "_note_cmdline": "Built into the kernel by scripts/build_kernel.sh (S-Boot's command line never reaches a mainline kernel). The hmos.img* options for hmos-preinit go into /hmos.conf in the ramdisk.",
+  "cmdline_extra": "hmos.zram=2048",
+  "_note_zram": "hmos.zram=<MiB>: hmos-preinit sets up compressed swap on /dev/zram0 (HarmonyOS memmgr never does here). 4 GB RAM is not enough for the Pura 70 userspace without it.",
+  "stock_vendor": "backup/VENDOR_stock.img",
+  "wifi_nvram": "nvram.txt_r02j_b0",
+  "bt_hcd": "bcm4361B0_semco.hcd",
+  "_note_firmware": "stock_vendor: dump of the phone's VENDOR partition (EROFS), source of the WiFi/BT/audio/MFC firmware (patch 30). wifi_nvram/bt_hcd depend on the WiFi module: WIFI in /efs/FactoryApp/HwPartInform (semco_sem_r02j_e32_b0 on the unit used here)"
+}

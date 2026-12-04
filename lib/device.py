@@ -38,6 +38,9 @@ class Device:
         self.byname_dir = d.get("by_name_dir", "/dev/block/by-name")
         self.boot = d.get("boot", {})
         self.cmdline_extra = d.get("cmdline_extra", "")
+        # images inside USERDATA: the host is HarmonyOS's /data too (preinit mounts it rw, no fsck on /data)
+        self.host_is_data = bool(self.host_partition) and self.host_partition == self.part_name("userdata")
+        self.kernel_cmdline = d.get("kernel_cmdline", "")   # built into the kernel (mainline: CMDLINE_FORCE)
 
     def part_name(self, key):
         v = self.parts.get(key)
@@ -50,6 +53,7 @@ class Device:
                  "hmos.imgdir=" + self.image_dir,
                  "hmos.imgfs=" + self.fs,
                  "hmos.imghostfs=" + self.host_fs,
+                 "hmos.imghostrw=" + ("1" if self.host_is_data else "0"),
                  "hmos.logpart=" + (self.part_name("cache") or "cache")]
         return " ".join(extra + [self.cmdline_extra]).strip()
 
@@ -61,8 +65,9 @@ class Device:
                  "# <src>  <mnt_point>  <type>  <mnt_flags and options>  <fs_mgr_flags>"]
         ud = self.parts.get("userdata")
         if ud:
-            lines.append("%s/%s /data %s noatime,nosuid,nodev,discard wait,check,nofail"
-                         % (self.byname_dir, ud["name"], ud.get("fs", "ext4")))
+            # no "check" when the images live in USERDATA: it is already mounted (by hmos-preinit) at this point
+            lines.append("%s/%s /data %s noatime,nosuid,nodev,discard wait,%snofail"
+                         % (self.byname_dir, ud["name"], ud.get("fs", "ext4"), "" if self.host_is_data else "check,"))
         c = self.parts.get("cache")
         if c:
             lines.append("%s/%s %s %s rw,nosuid,nodev,noatime wait,nofail"

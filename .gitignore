@@ -7,3 +7,10 @@
 __pycache__/
 *.pyc
 *:Zone.Identifier
+# hmos2dream2lte: never publish these
+/backup/
+/firmware/
+/kernel-build/
+/kernel-out/
+/ref/
+*.log

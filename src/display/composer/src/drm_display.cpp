@@ -20,6 +20,10 @@
 #include <cerrno>
 #include <memory>
 #include <sys/ioctl.h>
+#include <dlfcn.h>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include "idisplay_buffer_vdi.h"
@@ -236,18 +240,75 @@ int32_t DrmDisplay::SetDisplayPowerStatus(DispPowerStatus status)
             return DISPLAY_SUCCESS;
         }
     }
-    switch (status) {
-        case POWER_STATUS_OFF:
-        case POWER_STATUS_STANDBY:
-        case POWER_STATUS_SUSPEND:
+    /*
+     * AOD (dream2lte). HarmonyOS draws the always-on screen itself, then sends OFF and suspends: on Huawei phones a
+     * display co-processor keeps showing it (aod_service hands it over through /dev/aod, which this phone lacks).
+     * Here the panel's own frame memory does that job: while aod_service runs (it is started for AOD), OFF leaves
+     * the panel on with the last frame, and exynos-drm keep_on_suspend leaves the display path running through the
+     * suspend. Without aod_service, OFF blanks as before.
+     */
+    static const char *keepPath = "/sys/module/exynosdrm/parameters/keep_on_suspend";
+    static bool blanked = false;
+    auto keepOn = [](bool on) {
+        int k = open(keepPath, O_WRONLY | O_CLOEXEC);
+        if (k >= 0) {
+            if (write(k, on ? "Y" : "N", 1) < 0) {
+            }
+            close(k);
+        }
+    };
+    /* /proc hides other users' processes from composer_host: ask init instead. Every service has a public
+     * startup.service.ctl.<name>.pid parameter, 0 when it is not running. */
+    auto aodRunning = []() {
+        using GetParamFn = int (*)(const char *, const char *, char *, unsigned int);
+        static GetParamFn getParam = nullptr;
+        static bool looked = false;
+        if (!looked) {
+            looked = true;
+            void *h = dlopen("libbegetutil.z.so", RTLD_NOW);
+            getParam = h ? reinterpret_cast<GetParamFn>(dlsym(h, "GetParameter")) : nullptr;
+            if (getParam == nullptr) {
+                HmosKlog("composer: GetParameter not found, AOD detection off");
+            }
+        }
+        if (getParam == nullptr) {
+            return false;
+        }
+        char pid[16] = {0};
+        int n = getParam("startup.service.ctl.aod_service.pid", "0", pid, sizeof(pid));
+        HmosKlog("composer: aod_service pid param: %d \"%s\"", n, pid);
+        return n > 0 && pid[0] >= '1' && pid[0] <= '9';
+    };
+    uint32_t st = static_cast<uint32_t>(status);
+    bool off = (status == POWER_STATUS_OFF || status == POWER_STATUS_STANDBY || status == POWER_STATUS_SUSPEND);
+    if (off) {
+        if (aodRunning()) {
+            keepOn(true);
+            err = 0;
+            HmosKlog("composer: SetDisplayPowerStatus %u (was %u): AOD, panel kept on", st,
+                static_cast<uint32_t>(mPowerStatus));
+        } else {
+            keepOn(false);
             err = ioctl(fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN);
-            break;
-        case POWER_STATUS_ON:
+            blanked = err >= 0;
+            HmosKlog("composer: SetDisplayPowerStatus %u (was %u): blank", st, static_cast<uint32_t>(mPowerStatus));
+        }
+    } else if (status == POWER_STATUS_ON) {
+        keepOn(false);
+        err = 0;
+        /* an fbdev unblank re-commits the fbdev client's own mode set: only when the panel really was blanked */
+        if (blanked) {
             err = ioctl(fb_fd, FBIOBLANK, FB_BLANK_UNBLANK);
-            break;
-        default:
-            err = DISPLAY_FAILURE;
-            break;
+            blanked = !(err >= 0);
+        }
+        HmosKlog("composer: SetDisplayPowerStatus %u (was %u)", st, static_cast<uint32_t>(mPowerStatus));
+    } else {
+        /* OFF_FAKE, PRE_ON, PRE_OFF and newer hints: keep the current state */
+        HmosKlog("composer: SetDisplayPowerStatus %u (was %u): ignored", st, static_cast<uint32_t>(mPowerStatus));
+        return DISPLAY_SUCCESS;
+    }
+    if (err >= 0) {
+        mPowerStatus = status;
     }
     if (err < 0) {
         DISPLAY_LOGE("ioctl fb0 failed\n");

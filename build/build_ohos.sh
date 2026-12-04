@@ -52,67 +52,27 @@ ohos-clang -O2 -fPIC -shared -fvisibility=hidden -o "$B/libbt_vendor.z.so" "$S/b
   -Wl,-soname,libbt_vendor.z.so -ldl -lpthread -lc
 llvm-strip "$B/libbt_vendor.z.so"; cp "$B/libbt_vendor.z.so" "$P/35-bluetooth/files/lib64/"
 
-# ---- sensor VDI: Snapdragon Sensor Core over QRTR/QMI
-$CXX -fvisibility=hidden -I"$S/sensors/vdi" -I$O/hdf_core/interfaces/inner_api/host/uhdf -I$O/hdf_core/interfaces/inner_api/hdi \
-  -I$O/hdf_core/interfaces/inner_api/utils -I$O/hdf_core/interfaces/inner_api/osal/shared \
-  -I$O/hdf_core/interfaces/inner_api/osal/uhdf -I$O/communication_ipc/interfaces/innerkits/ipc_core/include \
-  -I$O/commonlibrary_c_utils/base/include -c "$S/sensors/sweet_sensors_vdi.cpp" -o "$B/sensors_vdi.o"
-ohos-clang++ -shared -o "$B/libhdi_sensor_impl.z.so" "$B/sensors_vdi.o" -Wl,-soname,libhdi_sensor_impl.z.so \
-  -Wl,--no-undefined -lutils.z -lc++ -lc -ldl
-llvm-strip "$B/libhdi_sensor_impl.z.so"; cp "$B/libhdi_sensor_impl.z.so" "$P/39-sensors-hal/files/lib64/"
-
 # ---- user_auth CA stub
 $CXX -shared -o "$B/libuserauth_daemon.z.so" "$S/userauth/userauth_daemon_stub.cpp" -Wl,-soname,libuserauth_daemon.z.so -lc++ -lc
 llvm-strip "$B/libuserauth_daemon.z.so"; cp "$B/libuserauth_daemon.z.so" "$P/20-userauth-no-tee/files/lib64/"
 
 # ---- software HUKS (OpenHarmony security_huks core on OpenSSL)
-H=$B/huks; mkdir -p "$H"
-HUKS_SRC=$O/security_huks OPENSSL_INC=$O/third_party_openssl/include BCF=$BCF HILOG_INC=$O/hiviewdfx_hilog/interfaces/native/innerkits/include \
-  OUT=$H bash "$S/huks/build.sh"
-cp "$H/libhuks_ca_hdi.z.so" "$P/21-huks-software/files/lib64/chipsetsdk/"
-echo "HarmonyOS userspace components rebuilt"
-
-# ---- telephony: RIL vendor library over QMI/QRTR (needs telephony_ril_adapter headers)
-RA=$O/telephony_ril_adapter
-[ -d "$RA" ] || git clone -q --depth 1 -b OpenHarmony-5.1.0-Release https://github.com/openharmony/telephony_ril_adapter "$RA"
-R=$B/ril; mkdir -p "$R"
-ohos-clang++ -std=c++17 -O2 -fPIC -Wno-c99-designator -I"$RA/interfaces/innerkits/include" -shared \
-  -o "$R/libril_msgtransfer.z.so" "$S"/ril/*.cpp -Wl,-soname,libril_msgtransfer.z.so -lhilog -lc++ -lc
-llvm-strip "$R/libril_msgtransfer.z.so"
-cp "$R/libril_msgtransfer.z.so" "$P/42-ril/files/lib64/"
-
-# ---- GNSS vendor adapter over QMI LOC, IR blaster driver
-ohos-clang++ -std=c++17 -O2 -fPIC -fvisibility=hidden -DQMI_LOG_TAG='"SweetGnss"' -DQMI_KLOG_PREFIX='"sweet-gnss: "' \
-  -I"$S/ril" -I"$S/gnss" -shared -o "$B/vendorGnssAdapter.so" "$S/gnss/sweet_gnss.cpp" "$S/ril/qmi.cpp" \
-  -Wl,-soname,vendorGnssAdapter.so -lhilog -lc++ -lc
-llvm-strip "$B/vendorGnssAdapter.so"; cp "$B/vendorGnssAdapter.so" "$P/44-gnss/files/lib64/"
-ohos-clang -O2 -fPIC -fvisibility=hidden -shared -o "$B/libconsumerir.so" "$S/ir/sweet_consumerir.c" \
-  -Wl,-soname,libconsumerir.so -lc
-llvm-strip "$B/libconsumerir.so"; cp "$B/libconsumerir.so" "$P/43-consumer-ir/files/lib64/"
+# slow and rarely changed: rebuilt only when missing or with HUKS_REBUILD=1
+if [ "${HUKS_REBUILD:-0}" = 1 ] || [ ! -f "$P/21-huks-software/files/lib64/chipsetsdk/libhuks_ca_hdi.z.so" ]; then
+  H=$B/huks; mkdir -p "$H"
+  HUKS_SRC=$O/security_huks OPENSSL_INC=$O/third_party_openssl/include BCF=$BCF HILOG_INC=$O/hiviewdfx_hilog/interfaces/native/innerkits/include \
+    OUT=$H bash "$S/huks/build.sh"
+  cp "$H/libhuks_ca_hdi.z.so" "$P/21-huks-software/files/lib64/chipsetsdk/"
+fi
 
 # ---- every shipped library must resolve all its symbols against its NEEDED libs:
 #      iter31 shipped a composer with one undefined C++ symbol; the dynamic linker
 #      refused to load it and the device stayed on the boot logo.
 bad=0
-for f in $(find "$P" -name '*.so'); do
+# only what this script builds (prebuilt libraries such as patch 46's resolve against system libraries not in the sysroot)
+for f in $(find "$P/10-display-drm" "$P/31-audio" "$P/35-bluetooth" "$P/20-userauth-no-tee" "$P/21-huks-software" -name '*.so'); do
   out=$("$REPO/build/check_syms.sh" "$f" "$(dirname "$f")")
   case "$out" in *" 0 missing;"*) ;; *) echo "$out"; bad=1;; esac
 done
 [ $bad = 0 ] || { echo "unresolved symbols, not shipping"; exit 1; }
-
-# camera host (OpenHarmony camera HDI v1.0 on top of cambridge), patch 47
-C=$B/camera; mkdir -p "$C"
-CI="-I$S/camera/host -I$S/camera/include -I$S/camera/hdi-gen -I$S/camera/hdi-gen/camera \
- -I$O/hdf_core/interfaces/inner_api/hdi -I$O/hdf_core/interfaces/inner_api/hdi/base -I$O/hdf_core/interfaces/inner_api/utils \
- -I$O/hdf_core/interfaces/inner_api/osal/shared -I$O/hdf_core/interfaces/inner_api/osal/uhdf -I$O/hdf_core/interfaces/inner_api/ipc \
- -I$O/hdf_core/interfaces/inner_api/core -I$O/hdf_core/interfaces/inner_api/host/uhdf \
- -I$O/communication_ipc/interfaces/innerkits/ipc_core/include -I$O/commonlibrary_c_utils/base/include \
- -I$O/hiviewdfx_hilog/interfaces/native/innerkits/include -I$O/graphic_graphic_surface/interfaces/inner_api/surface \
- -I$O/graphic_graphic_surface/interfaces/inner_api/utils -I$O/graphic_graphic_surface/interfaces/inner_api/common -I$BCF"
-for f in "$S"/camera/host/*.cpp "$S"/camera/hdi-gen/camera/v1_0/{camera_host_stub,camera_device_stub,stream_operator_stub,offline_stream_operator_stub,camera_host_callback_proxy,camera_device_callback_proxy,stream_operator_callback_proxy,types}.cpp; do
-  ohos-clang++ -std=c++17 -O2 -fPIC -fno-rtti -Wno-everything $CI -c "$f" -o "$C/$(basename "${f%.cpp}").o"
-done
-# libmetadata / libbuffer_producer_sequenceable come from system.img (chipset sdk), copied by make_sysroot.sh
-ohos-clang++ -fPIE -pie -o "$C/sweet_camera_host" "$C"/*.o -lmetadata.z -lbuffer_producer_sequenceable_1.0.z -lsurface.z \
-  -lipc_single.z -lutils.z -lhilog -lhdi.z -lhdf_utils.z -lsec_shared.z -lc++ -lc
-llvm-strip "$C/sweet_camera_host"; cp "$C/sweet_camera_host" "$P/47-camera/files/bin/"
+echo "HarmonyOS userspace components rebuilt"

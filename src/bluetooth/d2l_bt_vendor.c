@@ -175,7 +175,12 @@ static void set_bdaddr(void)
 {
     unsigned char a[6] = {0};
     char buf[64] = {0};
-    int fd = open("/dev/hmos/bt_addr", O_RDONLY | O_CLOEXEC);
+    /* written at boot by d2l_modules.sh / hmos-preinit from EFS: the stack may get here first */
+    int fd = -1;
+    for (int i = 0; i < 50 && (fd = open("/dev/hmos/bt_addr", O_RDONLY | O_CLOEXEC)) < 0; i++)
+        usleep(200000);
+    if (fd < 0)
+        LOG("/dev/hmos/bt_addr: %s", strerror(errno));
     if (fd >= 0) {
         if (read(fd, buf, sizeof(buf) - 1) < 0)
             buf[0] = 0;

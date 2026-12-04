@@ -1,4 +1,4 @@
-From 65c0601ff0206d35cdc1fcf96ac663bfb9527265 Mon Sep 17 00:00:00 2001
+From 8794ecd0aa414fae00b0ea6f50a799311d09ce1d Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -23,37 +23,45 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- drivers/Kconfig                        |   4 +
- drivers/Makefile                       |   2 +
- drivers/accesstokenid/Kconfig          |   5 +
- drivers/accesstokenid/Makefile         |   2 +
- drivers/accesstokenid/access_tokenid.c | 413 +++++++++++++++++++++++++
- drivers/accesstokenid/access_tokenid.h |  73 +++++
- drivers/android/Kconfig                |   5 +
- drivers/android/binder.c               |  86 ++++-
- drivers/android/binder_internal.h      |  10 +
- drivers/gpu/drm/drm_auth.c             |   4 +
- drivers/gpu/drm/drm_file.c             |   8 +
- drivers/input/touchscreen/stmfts.c     |  33 +-
- drivers/ohos/Kconfig                   |  80 +++++
- drivers/ohos/Makefile                  |   3 +
- drivers/ohos/ashmem.c                  | 306 ++++++++++++++++++
- drivers/ohos/uname.c                   |  33 ++
- drivers/tty/sysrq.c                    |  12 +
- fs/Makefile                            |   1 +
- fs/internal.h                          |   5 +
- fs/ioctl.c                             |  20 ++
- fs/namespace.c                         |   5 +
- fs/ohos_fs_emu.c                       | 102 ++++++
- include/linux/memcontrol.h             |   8 +
- include/linux/sched.h                  |   6 +
- include/uapi/linux/android/binder.h    |  20 ++
- kernel/fork.c                          |   4 +
- kernel/reboot.c                        |  32 ++
- mm/Makefile                            |   1 +
- mm/ohos_memcg.c                        | 107 +++++++
- security/selinux/selinuxfs.c           |  19 ++
- 30 files changed, 1407 insertions(+), 2 deletions(-)
+ arch/arm64/boot/dts/exynos/exynos8895.dtsi    |   2 +
+ drivers/Kconfig                               |   4 +
+ drivers/Makefile                              |   2 +
+ drivers/accesstokenid/Kconfig                 |   5 +
+ drivers/accesstokenid/Makefile                |   2 +
+ drivers/accesstokenid/access_tokenid.c        | 413 ++++++++++++++++++
+ drivers/accesstokenid/access_tokenid.h        |  73 ++++
+ drivers/android/Kconfig                       |   5 +
+ drivers/android/binder.c                      |  86 +++-
+ drivers/android/binder_internal.h             |  10 +
+ drivers/gpu/drm/drm_auth.c                    |   4 +
+ drivers/gpu/drm/drm_file.c                    |   8 +
+ drivers/gpu/drm/exynos/exynos_drm_drv.c       |  25 ++
+ drivers/input/touchscreen/stmfts.c            |  59 ++-
+ .../broadcom/brcm80211/brcmfmac/cfg80211.c    |  14 +-
+ .../broadcom/brcm80211/brcmfmac/pcie.c        |  29 ++
+ drivers/ohos/Kconfig                          |  80 ++++
+ drivers/ohos/Makefile                         |   3 +
+ drivers/ohos/ashmem.c                         | 306 +++++++++++++
+ drivers/ohos/uname.c                          |  33 ++
+ drivers/pmdomain/samsung/exynos-pm-domains.c  |   4 +
+ drivers/power/supply/max17042_battery.c       |  14 +-
+ drivers/tty/sysrq.c                           |  12 +
+ fs/Makefile                                   |   1 +
+ fs/fs_struct.c                                |  10 +
+ fs/internal.h                                 |   5 +
+ fs/ioctl.c                                    |  20 +
+ fs/namespace.c                                |   5 +
+ fs/ohos_fs_emu.c                              | 102 +++++
+ include/linux/memcontrol.h                    |   8 +
+ include/linux/sched.h                         |   6 +
+ include/uapi/linux/android/binder.h           |  20 +
+ kernel/fork.c                                 |   4 +
+ kernel/reboot.c                               |  32 ++
+ mm/Makefile                                   |   1 +
+ mm/ohos_memcg.c                               | 107 +++++
+ security/selinux/selinuxfs.c                  |  19 +
+ sound/soc/samsung/exynos8895-abox.c           |  17 +
+ 38 files changed, 1544 insertions(+), 6 deletions(-)
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
@@ -65,6 +73,19 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 fs/ohos_fs_emu.c
  create mode 100644 mm/ohos_memcg.c
 
+diff --git a/arch/arm64/boot/dts/exynos/exynos8895.dtsi b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
+index cebac3e73..3f3ba7d19 100644
+--- a/arch/arm64/boot/dts/exynos/exynos8895.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
+@@ -2038,6 +2038,8 @@ pd_abox: power-domain@16484000 {
+ 			reg = <0x16484000 0x20>;
+ 			#power-domain-cells = <0>;
+ 			label = "abox";
++			/* the DSP firmware is lost when the domain powers off */
++			samsung,keep-on-in-suspend;
+ 		};
+ 
+ 		pinctrl_alive: pinctrl@164b0000 {
 diff --git a/drivers/Kconfig b/drivers/Kconfig
 index f2bed2dde..feb017312 100644
 --- a/drivers/Kconfig
@@ -814,21 +835,116 @@ index ec820686b..6292e8973 100644
  
  	INIT_LIST_HEAD(&file->lhead);
  	INIT_LIST_HEAD(&file->fbs);
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.c b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+index 3244ca005..b36d10b1e 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_drv.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+@@ -141,10 +141,29 @@ static const struct drm_driver *exynos_drm_get_driver(void)
+ 	return &exynos_drm_driver_norender;
+ }
+ 
++#ifdef CONFIG_OHOS
++/*
++ * Always-on display: HarmonyOS draws the AOD screen and then suspends (it
++ * expects a display co-processor to keep it). The Galaxy S8+ panel runs in
++ * command mode with its own frame memory, and s2idle keeps DRAM up, so the
++ * display path can simply stay on across the suspend. The composer sets
++ * this while the display is in a doze state.
++ */
++static bool keep_on_suspend;
++module_param(keep_on_suspend, bool, 0644);
++MODULE_PARM_DESC(keep_on_suspend, "leave the display on during system suspend (AOD)");
++static bool suspend_skipped;
++#endif
++
+ static int exynos_drm_suspend(struct device *dev)
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 
++#ifdef CONFIG_OHOS
++	suspend_skipped = READ_ONCE(keep_on_suspend);
++	if (suspend_skipped)
++		return 0;
++#endif
+ 	return  drm_mode_config_helper_suspend(drm_dev);
+ }
+ 
+@@ -152,6 +171,12 @@ static void exynos_drm_resume(struct device *dev)
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 
++#ifdef CONFIG_OHOS
++	if (suspend_skipped) {
++		suspend_skipped = false;
++		return;
++	}
++#endif
+ 	drm_mode_config_helper_resume(drm_dev);
+ }
+ 
 diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
-index e98b4e106..e9892bf9a 100644
+index e98b4e106..9e45e56a1 100644
 --- a/drivers/input/touchscreen/stmfts.c
 +++ b/drivers/input/touchscreen/stmfts.c
-@@ -890,8 +890,39 @@ static int stmfts_suspend(struct device *dev)
+@@ -108,6 +108,9 @@ struct stmfts_data {
+ 	bool led_status;
+ 	bool hover_enabled;
+ 	bool running;
++#ifdef CONFIG_OHOS
++	bool wake_armed;
++#endif
+ };
+ 
+ static int stmfts_brightness_set(struct led_classdev *led_cdev,
+@@ -839,6 +842,15 @@ static int stmfts_probe(struct i2c_client *client)
+ 
+ 	pm_runtime_enable(dev);
+ 	device_enable_async_suspend(dev);
++#ifdef CONFIG_OHOS
++	/*
++	 * HarmonyOS detects double-tap-to-wake in userspace from ordinary
++	 * touch events and suspends (s2idle) ~1s after screen off. Let the
++	 * touch irq (an always-on wakeup EINT) wake the system instead of
++	 * powering the controller off, so taps keep reaching userspace.
++	 */
++	device_init_wakeup(dev, true);
++#endif
+ 
+ 	return 0;
+ }
+@@ -882,6 +894,13 @@ static int stmfts_suspend(struct device *dev)
+ {
+ 	struct stmfts_data *sdata = dev_get_drvdata(dev);
+ 
++#ifdef CONFIG_OHOS
++	if (READ_ONCE(sdata->running) && device_may_wakeup(dev) &&
++	    !enable_irq_wake(sdata->client->irq)) {
++		sdata->wake_armed = true;
++		return 0;
++	}
++#endif
+ 	stmfts_power_off(sdata);
+ 
+ 	return 0;
+@@ -890,8 +909,46 @@ static int stmfts_suspend(struct device *dev)
  static int stmfts_resume(struct device *dev)
  {
  	struct stmfts_data *sdata = dev_get_drvdata(dev);
 +	bool running;
 +	int err;
 +
++#ifdef CONFIG_OHOS
++	if (sdata->wake_armed) {
++		sdata->wake_armed = false;
++		disable_irq_wake(sdata->client->irq);
++		return 0;
++	}
++#endif
 +	err = stmfts_power_on(sdata);
 +	if (err)
 +		return err;
-+
+ 
+-	return stmfts_power_on(sdata);
 +	/*
 +	 * stmfts_power_on() leaves sensing off (as at probe). If the input
 +	 * device is still open, as on a phone whose userspace suspends with
@@ -849,8 +965,7 @@ index e98b4e106..e9892bf9a 100644
 +				dev_warn(dev, "failed to enable hover\n");
 +		}
 +	}
- 
--	return stmfts_power_on(sdata);
++
 +	if (running && sdata->use_key &&
 +	    i2c_smbus_write_byte(sdata->client, STMFTS_MS_KEY_SENSE_ON))
 +		dev_warn(dev, "failed to enable touchkey\n");
@@ -859,6 +974,102 @@ index e98b4e106..e9892bf9a 100644
  }
  
  static const struct dev_pm_ops stmfts_pm_ops = {
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 872c48806..42aff2726 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -3402,10 +3402,18 @@ static s32 brcmf_inform_single_bss(struct brcmf_cfg80211_info *cfg,
+ 	brcmf_dbg(CONN, "Beacon interval: %d\n", notify_interval);
+ 	brcmf_dbg(CONN, "Signal: %d\n", bss_data.signal);
+ 
++	/*
++	 * The escan results carry no TSF. HarmonyOS's WiFi HAL reports the
++	 * TSF as the time a network was last seen and its WiFi service drops
++	 * every result older than the scan: with 0 it showed no network at
++	 * all. Report the time it was seen (boot time, in microseconds).
++	 */
+ 	bss = cfg80211_inform_bss_data(wiphy, &bss_data,
+ 				       CFG80211_BSS_FTYPE_UNKNOWN,
+ 				       (const u8 *)bi->BSSID,
+-				       0, notify_capability,
++				       IS_ENABLED(CONFIG_OHOS) ?
++				       div_u64(bss_data.boottime_ns, NSEC_PER_USEC) : 0,
++				       notify_capability,
+ 				       notify_interval, notify_ie,
+ 				       notify_ielen, GFP_KERNEL);
+ 
+@@ -3513,7 +3521,9 @@ static s32 brcmf_inform_ibss(struct brcmf_cfg80211_info *cfg,
+ 	brcmf_dbg(CONN, "signal: %d\n", notify_signal);
+ 
+ 	bss = cfg80211_inform_bss(wiphy, notify_channel,
+-				  CFG80211_BSS_FTYPE_UNKNOWN, bssid, 0,
++				  CFG80211_BSS_FTYPE_UNKNOWN, bssid,
++				  IS_ENABLED(CONFIG_OHOS) ?
++				  div_u64(ktime_get_boottime_ns(), NSEC_PER_USEC) : 0,
+ 				  notify_capability, notify_interval,
+ 				  notify_ie, notify_ielen, notify_signal,
+ 				  GFP_KERNEL);
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
+index b226faa8e..4225bf7a1 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
+@@ -332,6 +332,9 @@ struct brcmf_pciedev_info {
+ 	enum brcmf_pcie_state state;
+ 	bool in_irq;
+ 	struct pci_dev *pdev;
++#ifdef CONFIG_OHOS
++	bool d2l_stayed_up;	/* suspend left the chip running (see brcmf_pcie_pm_enter_D3) */
++#endif
+ 	char fw_name[BRCMF_FW_NAME_LEN];
+ 	char nvram_name[BRCMF_FW_NAME_LEN];
+ 	char clm_name[BRCMF_FW_NAME_LEN];
+@@ -2635,6 +2638,18 @@ brcmf_pcie_remove(struct pci_dev *pdev)
+ #ifdef CONFIG_PM
+ 
+ 
++#ifdef CONFIG_OHOS
++/*
++ * Galaxy S8+ (HarmonyOS suspends to s2idle a second after every screen-off):
++ * the D3 handshake left the chip reset on resume, so every suspend re-probed
++ * it (a new wiphy, and HarmonyOS's WiFi service lost the interface). s2idle
++ * keeps the PCIe link up, so the chip simply stays in D0 and keeps running:
++ * the state saved here tells the PCI core not to touch it.
++ */
++static bool brcmf_pcie_stay_up = true;
++module_param_named(pcie_stay_up_in_suspend, brcmf_pcie_stay_up, bool, 0644);
++#endif
++
+ static int brcmf_pcie_pm_enter_D3(struct device *dev)
+ {
+ 	struct brcmf_pciedev_info *devinfo;
+@@ -2644,6 +2659,13 @@ static int brcmf_pcie_pm_enter_D3(struct device *dev)
+ 
+ 	bus = dev_get_drvdata(dev);
+ 	devinfo = bus->bus_priv.pcie->devinfo;
++#ifdef CONFIG_OHOS
++	if (brcmf_pcie_stay_up) {
++		devinfo->d2l_stayed_up = true;
++		pci_save_state(devinfo->pdev);
++		return 0;
++	}
++#endif
+ 
+ 	brcmf_pcie_fwcon_timer(devinfo, false);
+ 	brcmf_bus_change_state(bus, BRCMF_BUS_DOWN);
+@@ -2677,6 +2699,13 @@ static int brcmf_pcie_pm_leave_D3(struct device *dev)
+ 	bus = dev_get_drvdata(dev);
+ 	devinfo = bus->bus_priv.pcie->devinfo;
+ 	brcmf_dbg(PCIE, "Enter, dev=%p, bus=%p\n", dev, bus);
++#ifdef CONFIG_OHOS
++	if (devinfo->d2l_stayed_up) {
++		devinfo->d2l_stayed_up = false;
++		dev_info_once(dev, "resumed in place (chip kept running through the suspend)\n");
++		return 0;
++	}
++#endif
+ 
+ 	/* Check if device is still up and running, if so we are ready */
+ 	if (brcmf_pcie_read_reg32(devinfo, devinfo->reginfo->intmask) != 0) {
 diff --git a/drivers/ohos/Kconfig b/drivers/ohos/Kconfig
 new file mode 100644
 index 000000000..09e8f3aed
@@ -1305,6 +1516,54 @@ index 000000000..bfe32964c
 +	return 0;
 +}
 +core_initcall(ohos_uname_init);
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+index 5c3aa8983..8386e250e 100644
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -124,6 +124,10 @@ static int exynos_pd_probe(struct platform_device *pdev)
+ 	if (!pd->base)
+ 		return -ENODEV;
+ 
++	/* devices on the wakeup path (an audio DSP that must keep its firmware) keep the domain on in suspend */
++	if (of_property_read_bool(np, "samsung,keep-on-in-suspend"))
++		pd->pd.flags |= GENPD_FLAG_ACTIVE_WAKEUP;
++
+ 	pd->pd.power_off = exynos_pd_power_off;
+ 	pd->pd.power_on = exynos_pd_power_on;
+ 	pd->local_pwr_cfg = pm_domain_cfg->local_pwr_cfg;
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index 505a68c26..b28c68184 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -1406,8 +1406,18 @@ static const struct regmap_config max77759_fg_regmap_cfg = {
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
++/*
++ * OpenHarmony's battery HDI only reads a power supply named "battery" (or
++ * "Battery"); without one it reports fixed mock values (11 %, charging).
++ */
++#ifdef CONFIG_OHOS
++#define MAX170XX_PSY_NAME	"battery"
++#else
++#define MAX170XX_PSY_NAME	"max170xx_battery"
++#endif
++
+ static const struct power_supply_desc max17042_psy_desc = {
+-	.name		= "max170xx_battery",
++	.name		= MAX170XX_PSY_NAME,
+ 	.type		= POWER_SUPPLY_TYPE_BATTERY,
+ 	.get_property	= max17042_get_property,
+ 	.set_property	= max17042_set_property,
+@@ -1419,7 +1429,7 @@ static const struct power_supply_desc max17042_psy_desc = {
+ };
+ 
+ static const struct power_supply_desc max17042_no_current_sense_psy_desc = {
+-	.name		= "max170xx_battery",
++	.name		= MAX170XX_PSY_NAME,
+ 	.type		= POWER_SUPPLY_TYPE_BATTERY,
+ 	.get_property	= max17042_get_property,
+ 	.set_property	= max17042_set_property,
 diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
 index c2e4b31b6..89e5a1c34 100644
 --- a/drivers/tty/sysrq.c
@@ -1347,6 +1606,29 @@ index 16f1108b6..61e74351c 100644
  obj-$(CONFIG_FILE_LOCKING)      += locks.o
  obj-$(CONFIG_BINFMT_MISC)	+= binfmt_misc.o
  obj-$(CONFIG_BINFMT_MISC_BPF)	+= binfmt_misc_bpf.o
+diff --git a/fs/fs_struct.c b/fs/fs_struct.c
+index 34699f3b6..bfddad4c8 100644
+--- a/fs/fs_struct.c
++++ b/fs/fs_struct.c
+@@ -193,8 +193,18 @@ static inline void validate_fs_switch(struct fs_struct *old_fs)
+ 	if (old_fs != userspace_init_fs)
+ 		return;
+ 	pr_warn("VFS: Pid 1 stopped sharing filesystem state\n");
++#ifndef CONFIG_OHOS
+ 	set_fs_root(userspace_init_fs, &init_fs.root);
+ 	set_fs_pwd(userspace_init_fs, &init_fs.root);
++#else
++	/*
++	 * OpenHarmony init unshares its filesystem state for every sandbox it
++	 * sets up (a few seconds into boot, long before any driver asks for
++	 * firmware). Reverting to nullfs here made every firmware load fail
++	 * with -ENOENT: keep the root PID 1 had (the system root it switched
++	 * to), as kernels before 7.x did.
++	 */
++#endif
+ }
+ 
+ struct fs_struct *switch_fs_struct(struct fs_struct *new_fs)
 diff --git a/fs/internal.h b/fs/internal.h
 index e833c7e6e..76bce8419 100644
 --- a/fs/internal.h
@@ -1822,6 +2104,41 @@ index 4256838d4..a125f8019 100644
  
  	old_value = enforcing_enabled();
  	if (new_value != old_value) {
+diff --git a/sound/soc/samsung/exynos8895-abox.c b/sound/soc/samsung/exynos8895-abox.c
+index 5c0856215..3faccf7f3 100644
+--- a/sound/soc/samsung/exynos8895-abox.c
++++ b/sound/soc/samsung/exynos8895-abox.c
+@@ -1055,6 +1055,22 @@ static int abox_probe(struct platform_device *pdev)
+ 					       &abox_dai, 1);
+ }
+ 
++/*
++ * The DSP firmware only lives as long as the ABOX power domain: switched off
++ * in system suspend, the next stream open timed out (the IPC never got an
++ * answer). Marking ABOX as on the wakeup path keeps the domain powered
++ * through the suspend (its domain has "samsung,keep-on-in-suspend").
++ */
++static int abox_suspend(struct device *dev)
++{
++	device_set_wakeup_path(dev);
++	return 0;
++}
++
++static const struct dev_pm_ops abox_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(abox_suspend, NULL)
++};
++
+ static const struct of_device_id abox_of_match[] = {
+ 	{ .compatible = "samsung,exynos8895-abox" },
+ 	{ }
+@@ -1065,6 +1081,7 @@ static struct platform_driver abox_driver = {
+ 	.driver = {
+ 		.name = "exynos8895-abox",
+ 		.of_match_table = abox_of_match,
++		.pm = pm_sleep_ptr(&abox_pm_ops),
+ 	},
+ 	.probe = abox_probe,
+ };
 -- 
 2.56.1
 

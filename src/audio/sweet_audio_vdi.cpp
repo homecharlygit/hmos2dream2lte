@@ -33,6 +33,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <fcntl.h>
 #include <unistd.h>
 #include <vector>
 
@@ -60,8 +61,15 @@ constexpr unsigned int PCM_LOW_LATENCY = 13;
 constexpr int PLAYBACK_FES = 2;
 #endif
 constexpr unsigned int PCM_RECORD = 0;
+#ifdef D2L_DREAM2LTE
+/* the ABOX RDMA only reports which of two periods it reads: the driver accepts exactly 2 periods (4 made every
+ * hw_params fail with EINVAL and the card never played) */
+constexpr unsigned int PERIOD_FRAMES = 1920; /* 40 ms at 48 kHz */
+constexpr unsigned int PERIOD_COUNT = 2;
+#else
 constexpr unsigned int PERIOD_FRAMES = 960; /* 20 ms at 48 kHz */
 constexpr unsigned int PERIOD_COUNT = 4;
+#endif
 
 #ifdef D2L_DREAM2LTE
 const char *MIXER_XML[] = {
@@ -90,6 +98,16 @@ void Log(int level, const char *fmt, ...)
     va_end(ap);
     if (fn) {
         fn(3 /* LOG_CORE */, level, 0xD002512, "SWEET_AUDIO", "%{public}s", buf);
+    }
+    if (level >= 6) { /* errors also to the kernel log: they end up in the boot log even when hilog drops them */
+        int k = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+        if (k >= 0) {
+            char line[560];
+            int n = snprintf(line, sizeof(line), "<3>d2l-audio: %s\n", buf);
+            if (n > 0 && write(k, line, size_t(n) < sizeof(line) ? size_t(n) : sizeof(line) - 1) < 0) {
+            }
+            close(k);
+        }
     }
 }
 #define LOGI(...) Log(4, __VA_ARGS__)

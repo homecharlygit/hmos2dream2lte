@@ -348,6 +348,7 @@ static int find_part(const char *name, char *devpath, size_t len)
  * /dev/hmos/bt_addr and /dev/hmos/wifi_mac (libbt_vendor and the WiFi setup read them there).
  */
 static char efs_bt[32], efs_wifi[32];
+static int sysfs_put(const char *path, const char *val);
 
 static void efs_read_one(const char *path, char *out, size_t len)
 {
@@ -541,7 +542,9 @@ static const char *snap_cmds[][8] = {
 	  "foundation); do echo fds $p $(cat /proc/$p/comm) $(ls /proc/$p/fd | wc -l); done; "
 	  "for p in $(pidof composer_host render_service); do echo fdtypes $p; ls -l /proc/$p/fd | "
 	  "awk '{print $NF}' | sed 's/[0-9]//g' | sort | uniq -c | sort -rn | head -6; done", NULL },
-	{ "dev.txt", "/system/bin/ls", "-lZ", "/dev/dri", "/dev/binder", "/dev/graphics", NULL },
+	{ "dev.txt", "/system/bin/sh", "-c",
+	  "ls -lZ /dev/dri /dev/binder /dev/graphics /dev/hmos /dev/snd /vendor/firmware /vendor/firmware/brcm; "
+	  "cat /sys/module/firmware_class/parameters/path; ip link show wlan0; ls /sys/class/bluetooth", NULL },
 	{ "param.txt", "/system/bin/param", "get", NULL },
 	{ "sa.txt", "/system/bin/hidumper", "-ls", NULL },
 	{ "mounts.txt", "/system/bin/cat", "/proc/mounts", NULL },
@@ -555,10 +558,12 @@ static const char *snap_cmds[][8] = {
 	  "hidumper -s DisplayManagerService -a -a 2>/dev/null | head -60", NULL },
 	{ "gpu.txt", "/system/bin/ls", "-lZ", "/dev/kgsl-3d0", "/dev/ion", "/vendor/firmware", NULL },
 	{ "hw.txt", "/system/bin/sh", "-c",
-	  "cat /proc/asound/cards; ls /sys/class/net; for s in /sys/bus/msm_subsys/devices/*; do "
-	  "echo $s $(cat $s/name) $(cat $s/state); done; ls /vendor/firmware_mnt/image | head -80; "
-	  "ls -R /vendor/bt_firmware | head -40; "
-	  "ps -ef | grep -E 'qrtr|rmtfs|tqftp|pd-mapper|sweet-rproc|hexagonrpc' | grep -v grep", NULL },
+	  "cat /proc/asound/cards /proc/asound/pcm; for f in /proc/asound/card*/pcm*/sub0/status "
+	  "/proc/asound/card*/pcm*/sub0/hw_params; do echo $f; cat $f; done; "
+	  "for p in /sys/class/power_supply/*; do echo $p; cat $p/uevent; done; "
+	  "ip addr show wlan0; cat /proc/net/wireless; ls -l /dev/hmos; cat /sys/class/net/wlan0/address; "
+	  "for p in $(pidof wifi_hal_service wifi_host wpa_supplicant audio_host battery_host power_host); do "
+	  "echo proc $p $(cat /proc/$p/comm); done", NULL },
 };
 
 /* kernel stack + wchan of the display path processes: shows where they are stuck. Every task would be too heavy
@@ -1199,14 +1204,10 @@ static void start_logger(void)
 			drm_debug_tick(&now);
 			/* /dev/hmos/ ids: init's /dev is up a few seconds in; written again at 30 s in case init's
 			 * first stage replaced /dev in between */
-			{
-				static int published;
-				if ((published == 0 && now.tv_sec - t0.tv_sec >= 5) ||
-				    (published == 1 && now.tv_sec - t0.tv_sec >= 30)) {
-					efs_publish();
-					published++;
-				}
-			}
+			/* init replaces /dev during its first stage: re-create the files whenever they are missing */
+			if (now.tv_sec - t0.tv_sec >= 3 && now.tv_sec - t0.tv_sec <= 120 &&
+			    access("/hmosproc/1/root/dev/hmos/bt_addr", F_OK) && (efs_bt[0] || efs_wifi[0]))
+				efs_publish();
 			if (autorecovery_secs && now.tv_sec - t0.tv_sec >= autorecovery_secs) {
 				klog("autorecovery: %d s elapsed, final snapshot then reboot to recovery", autorecovery_secs);
 				if (snap_dir >= 0)

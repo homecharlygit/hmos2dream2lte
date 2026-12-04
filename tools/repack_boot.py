@@ -4,10 +4,11 @@ with the current prebuilt/ramdisk/init (hmos-preinit) and optional changes to th
 hmos.* options.
 
 This is the fast loop for the ramdisk only (a second); the full pipeline
-(hmos2star2lte.py) is only needed when the HarmonyOS images change. The same
-options are written to the kernel command line and to /hmos.conf inside the
-ramdisk (the S9+ bootloader truncates long command lines, hmos-preinit re-reads
-the options from /hmos.conf).
+(hmos2dream2lte.py) is only needed when the HarmonyOS images change. The
+options are written to /hmos.conf inside the ramdisk, which hmos-preinit reads
+(also to the boot.img command line, but the dream2lte mainline kernel ignores
+that one: its command line is built in, CONFIG_CMDLINE_FORCE; kernel options go
+to kernel_cmdline in devices/dream2lte/device.json + scripts/build_kernel.sh).
 
   python3 tools/repack_boot.py
   python3 tools/repack_boot.py --out /tmp/boot.img --del hmos.policytest --set hmos.autorecovery=150
@@ -78,7 +79,7 @@ def main():
 
     entries = bootimg.read_cpio(ramdisk_cpio(rd))
     if "init" not in {e["name"] for e in entries}:
-        die("%s has no /init entry: not a boot.img built by hmos2star2lte.py" % a.boot)
+        die("%s has no /init entry: not a boot.img built by hmos2dream2lte.py" % a.boot)
     conf = next((e["data"].decode(errors="replace") for e in entries if e["name"] == "hmos.conf"), "")
     conf = rewrite_opts(conf, a.set, a.dels)
     preinit = open(a.preinit, "rb").read()

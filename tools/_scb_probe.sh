@@ -1,7 +1,7 @@
 #!/bin/bash
 # Temporary helper: list SceneBoard copies in the built images and the boot animation resources.
 set -u
-cd ~/hmos2star2lte || exit 1
+cd ~/hmos2dream2lte || exit 1
 for img in work/ota/system.img out/system.img; do
     echo "== $img /system/app"
     tools/_img_find.sh "$img" /system/app sceneboard

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Temporary helper: dump the boot video + config from sys_prod.img and report the video geometry.
 set -u
-cd ~/hmos2star2lte || exit 1
+cd ~/hmos2dream2lte || exit 1
 IMG=work/ota/sys_prod.img
 rm -rf /tmp/ba && mkdir -p /tmp/ba
 debugfs -R "dump /etc/bootanimation/bootanimation_custom_config.json /tmp/ba/config.json" "$IMG" 2>/dev/null

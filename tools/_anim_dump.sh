@@ -1,7 +1,7 @@
 #!/bin/bash
 # Temporary helper: list /sys_prod/etc/bootanimation and dump its config files.
 set -u
-cd ~/hmos2star2lte || exit 1
+cd ~/hmos2dream2lte || exit 1
 IMG=work/ota/sys_prod.img
 debugfs -R "ls -l /etc/bootanimation" "$IMG" 2>/dev/null
 echo "== recursive"

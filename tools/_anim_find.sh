@@ -1,7 +1,7 @@
 #!/bin/bash
 # Temporary helper: find the boot animation assets in the OTA images.
 set -u
-cd ~/hmos2star2lte || exit 1
+cd ~/hmos2dream2lte || exit 1
 for img in work/ota/system.img work/ota/sys_prod.img work/ota/cust.img work/ota/vendor.img; do
     echo "== $img"
     for d in /system/etc /system/media /system/bin /etc /media /bin /app /hw /global; do

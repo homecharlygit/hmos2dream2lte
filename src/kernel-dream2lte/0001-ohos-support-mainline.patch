@@ -1,0 +1,1827 @@
+From 65c0601ff0206d35cdc1fcf96ac663bfb9527265 Mon Sep 17 00:00:00 2001
+From: hmos2dream2lte build <build@localhost>
+Date: Thu, 3 Dec 2026 18:05:58 -0600
+Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
+ mainline (7.3)
+
+Port of the hmos2sweet (4.14) / hmos2star2lte (4.9) kernel changes to
+mainline Linux 7.3 with the dream2lte-mainline patches:
+
+- /dev/access_token_id driver, per-task token/ftoken
+- binder: BINDER_FEATURE_SET, BINDER_GET_ACCESS_TOKEN,
+  BINDER_GET_SENDER_INFO; sender pid reported for one-way transactions
+- /dev/ashmem (new): mainline dropped the Android driver, OpenHarmony
+  c_utils still opens it; shmem backed, mmap_prepare based
+- hmdfs/sharefs mount emulation (tmpfs + bind) on path_mount()
+- fs-verity / code-sign enable ioctls accepted (OHOS_FSVERITY_STUB)
+- HarmonyOS memmgr memcg v1 files (memory.app_score, zswapd_*, ...)
+- DRM: every client authenticated, free master can be taken by the
+  non-root display HALs (exynos-drm has no render node)
+- bring-up: hmos.noreboot=1 (reboot "panic", sysrq c/b/o refused),
+  hmos.permissive=1 (setenforce 1 ignored), reboot requests logged,
+  RESTART2 "shutdown" powers off
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/Kconfig                        |   4 +
+ drivers/Makefile                       |   2 +
+ drivers/accesstokenid/Kconfig          |   5 +
+ drivers/accesstokenid/Makefile         |   2 +
+ drivers/accesstokenid/access_tokenid.c | 413 +++++++++++++++++++++++++
+ drivers/accesstokenid/access_tokenid.h |  73 +++++
+ drivers/android/Kconfig                |   5 +
+ drivers/android/binder.c               |  86 ++++-
+ drivers/android/binder_internal.h      |  10 +
+ drivers/gpu/drm/drm_auth.c             |   4 +
+ drivers/gpu/drm/drm_file.c             |   8 +
+ drivers/input/touchscreen/stmfts.c     |  33 +-
+ drivers/ohos/Kconfig                   |  80 +++++
+ drivers/ohos/Makefile                  |   3 +
+ drivers/ohos/ashmem.c                  | 306 ++++++++++++++++++
+ drivers/ohos/uname.c                   |  33 ++
+ drivers/tty/sysrq.c                    |  12 +
+ fs/Makefile                            |   1 +
+ fs/internal.h                          |   5 +
+ fs/ioctl.c                             |  20 ++
+ fs/namespace.c                         |   5 +
+ fs/ohos_fs_emu.c                       | 102 ++++++
+ include/linux/memcontrol.h             |   8 +
+ include/linux/sched.h                  |   6 +
+ include/uapi/linux/android/binder.h    |  20 ++
+ kernel/fork.c                          |   4 +
+ kernel/reboot.c                        |  32 ++
+ mm/Makefile                            |   1 +
+ mm/ohos_memcg.c                        | 107 +++++++
+ security/selinux/selinuxfs.c           |  19 ++
+ 30 files changed, 1407 insertions(+), 2 deletions(-)
+ create mode 100644 drivers/accesstokenid/Kconfig
+ create mode 100644 drivers/accesstokenid/Makefile
+ create mode 100644 drivers/accesstokenid/access_tokenid.c
+ create mode 100644 drivers/accesstokenid/access_tokenid.h
+ create mode 100644 drivers/ohos/Kconfig
+ create mode 100644 drivers/ohos/Makefile
+ create mode 100644 drivers/ohos/ashmem.c
+ create mode 100644 drivers/ohos/uname.c
+ create mode 100644 fs/ohos_fs_emu.c
+ create mode 100644 mm/ohos_memcg.c
+
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index f2bed2dde..feb017312 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -217,6 +217,10 @@ source "drivers/thunderbolt/Kconfig"
+ 
+ source "drivers/android/Kconfig"
+ 
++source "drivers/accesstokenid/Kconfig"
++
++source "drivers/ohos/Kconfig"
++
+ source "drivers/nvdimm/Kconfig"
+ 
+ source "drivers/dax/Kconfig"
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 0841ea851..7d3b284d7 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -179,6 +179,8 @@ obj-y				+= hwtracing/intel_th/
+ obj-$(CONFIG_STM)		+= hwtracing/stm/
+ obj-$(CONFIG_HISI_PTT)		+= hwtracing/ptt/
+ obj-y				+= android/
++obj-$(CONFIG_ACCESS_TOKENID)	+= accesstokenid/
++obj-$(CONFIG_OHOS)		+= ohos/
+ obj-$(CONFIG_NVMEM)		+= nvmem/
+ obj-$(CONFIG_FPGA)		+= fpga/
+ obj-$(CONFIG_FSI)		+= fsi/
+diff --git a/drivers/accesstokenid/Kconfig b/drivers/accesstokenid/Kconfig
+new file mode 100644
+index 000000000..30d2957a1
+--- /dev/null
++++ b/drivers/accesstokenid/Kconfig
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0
++config ACCESS_TOKENID
++	bool "Access task's token"
++	default n
++
+diff --git a/drivers/accesstokenid/Makefile b/drivers/accesstokenid/Makefile
+new file mode 100644
+index 000000000..738a550f8
+--- /dev/null
++++ b/drivers/accesstokenid/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_ACCESS_TOKENID)		+= access_tokenid.o
+diff --git a/drivers/accesstokenid/access_tokenid.c b/drivers/accesstokenid/access_tokenid.c
+new file mode 100644
+index 000000000..c7204c99b
+--- /dev/null
++++ b/drivers/accesstokenid/access_tokenid.c
+@@ -0,0 +1,413 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * access_tokenid.c
++ *
++ * Copyright (C) 2022-2023 Huawei Technologies Co., Ltd. All rights reserved.
++ *
++ */
++
++#define pr_fmt(fmt) "access_token_id: " fmt
++
++#include <linux/errno.h>
++#include <linux/fs.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/rwlock.h>
++#include <linux/sched.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <linux/cred.h>
++#include "access_tokenid.h"
++
++DEFINE_RWLOCK(token_rwlock);
++#define ACCESS_TOKEN_UID KUIDT_INIT(3020)
++/* uid of nwebspawn in HarmonyOS /system/etc/passwd */
++#ifndef NWEBSPAWN_UID
++#define NWEBSPAWN_UID KUIDT_INIT(3081)
++#endif
++#define MAX_NODE_NUM 500
++#define UINT32_T_BITS 32
++
++static struct kmem_cache *g_cache = NULL;
++static struct token_perm_node *g_token_perm_root = NULL;
++static size_t g_total_node_num = 0;
++
++static int access_tokenid_get_tokenid(struct file *file, void __user *uarg)
++{
++	return copy_to_user(uarg, &current->token,
++			    sizeof(current->token)) ? -EFAULT : 0;
++}
++
++static bool check_permission_for_set_tokenid(struct file *file, unsigned long long tokenid)
++{
++	kuid_t uid = current_uid();
++	struct inode *inode = file->f_inode;
++	access_tokenid_inner *tokenid_inner = (access_tokenid_inner *)&tokenid;
++
++	if (inode == NULL) {
++		pr_err("%s: file inode is null\n", __func__);
++		return false;
++	}
++
++	if (uid_eq(uid, GLOBAL_ROOT_UID) ||
++	    uid_eq(uid, inode->i_uid)) {
++		return true;
++	} else if (uid_eq(uid, NWEBSPAWN_UID) && (tokenid_inner->render_flag == 1)) {
++		return true;
++	}
++
++	return false;
++}
++
++static int access_tokenid_set_tokenid(struct file *file, void __user *uarg)
++{
++	unsigned long long tmp = 0;
++
++	if (copy_from_user(&tmp, uarg, sizeof(tmp)))
++		return -EFAULT;
++
++	if (!check_permission_for_set_tokenid(file, tmp))
++		return -EPERM;
++
++	current->token = tmp;
++	return 0;
++}
++
++static bool check_permission_for_ftokenid(struct file *file)
++{
++	int i;
++	struct group_info *group_info;
++	kuid_t uid = current_uid();
++	struct inode *inode = file->f_inode;
++
++	if (inode == NULL) {
++		pr_err("%s: file inode is null\n", __func__);
++		return false;
++	}
++
++	if (uid_eq(uid, GLOBAL_ROOT_UID))
++		return true;
++
++	group_info = get_current_groups();
++	for (i = 0; i < group_info->ngroups; i++) {
++		kgid_t gid = group_info->gid[i];
++
++		if (gid_eq(gid, inode->i_gid)) {
++			put_group_info(group_info);
++			return true;
++		}
++	}
++
++	put_group_info(group_info);
++	return false;
++}
++
++static int access_tokenid_get_ftokenid(struct file *file, void __user *uarg)
++{
++	if (!check_permission_for_ftokenid(file))
++		return -EPERM;
++
++	return copy_to_user(uarg, &current->ftoken,
++			    sizeof(current->ftoken)) ? -EFAULT : 0;
++}
++
++static int access_tokenid_set_ftokenid(struct file *file, void __user *uarg)
++{
++	unsigned long long tmp = 0;
++
++	if (!check_permission_for_ftokenid(file))
++		return -EPERM;
++
++	if (copy_from_user(&tmp, uarg, sizeof(tmp)))
++		return -EFAULT;
++
++	current->ftoken = tmp;
++	return 0;
++}
++
++static bool check_permission_for_set_token_permission(void)
++{
++	kuid_t uid = current_uid();
++	return uid_eq(uid, ACCESS_TOKEN_UID);
++}
++
++static void add_node_to_left_tree_tail(struct token_perm_node *root_node, struct token_perm_node *node)
++{
++	if ((root_node == NULL) || (node == NULL))
++		return;
++
++	struct token_perm_node *current_node = root_node;
++	while (true) {
++		if (current_node->left == NULL) {
++			current_node->left = node;
++			break;
++		}
++		current_node = current_node->left;
++	}
++}
++
++static void find_node_by_token(struct token_perm_node *root_node, uint32_t token,
++	struct token_perm_node **target_node, struct token_perm_node **parent_node)
++{
++	*target_node = NULL;
++	*parent_node = NULL;
++	struct token_perm_node *current_node = root_node;
++	while (current_node != NULL) {
++		if (current_node->perm_data.token == token) {
++			*target_node = current_node;
++			break;
++		}
++		*parent_node = current_node;
++		if (current_node->perm_data.token > token) {
++			current_node = current_node->left;
++		} else {
++			current_node = current_node->right;
++		}
++	}
++}
++
++static int add_node_to_tree(struct token_perm_node **root_node, struct token_perm_node *node)
++{
++	if (root_node == NULL) {
++		pr_err("%s: invalid root_node.\n", __func__);
++		return -EINVAL;
++	}
++	struct token_perm_node *target_node = NULL;
++	struct token_perm_node *parent_node = NULL;
++	find_node_by_token(*root_node, node->perm_data.token, &target_node, &parent_node);
++	if (target_node != NULL) {
++		target_node->perm_data = node->perm_data;
++		return 0;
++	}
++	if (g_total_node_num >= MAX_NODE_NUM) {
++		pr_err("%s: the number of token nodes is exceeded.\n", __func__);
++		return -EDQUOT;
++	}
++	if (parent_node == NULL) {
++		*root_node = node;
++	} else if (parent_node->perm_data.token > node->perm_data.token) {
++		parent_node->left = node;
++	} else {
++		parent_node->right = node;
++	}
++	g_total_node_num++;
++	return 1;
++}
++
++static struct token_perm_node *remove_node_by_token(struct token_perm_node **root_node, uint32_t token)
++{
++	if (root_node == NULL) {
++		pr_err("%s: invalid root_node.\n", __func__);
++		return NULL;
++	}
++	struct token_perm_node *target_node = NULL;
++	struct token_perm_node *parent_node = NULL;
++	find_node_by_token(*root_node, token, &target_node, &parent_node);
++	if (target_node == NULL) {
++		pr_err("%s: target token to be removed not found.\n", __func__);
++		return NULL;
++	}
++
++	struct token_perm_node **new_node_addr = NULL;
++	if (parent_node == NULL) {
++		new_node_addr = root_node;
++	} else if (parent_node->perm_data.token > token) {
++		new_node_addr = &(parent_node->left);
++	} else {
++		new_node_addr = &(parent_node->right);
++	}
++	if (target_node->right != NULL) {
++		*new_node_addr = target_node->right;
++		add_node_to_left_tree_tail(target_node->right, target_node->left);
++	} else {
++		*new_node_addr = target_node->left;
++	}
++	g_total_node_num--;
++	return target_node;
++}
++
++static int access_tokenid_add_permission(struct file *file, void __user *uarg)
++{
++	if (!check_permission_for_set_token_permission())
++		return -EPERM;
++
++	struct token_perm_node *node = kmem_cache_zalloc(g_cache, GFP_KERNEL);
++	if (node == NULL)
++		return -ENOMEM;
++	if (copy_from_user(&(node->perm_data), uarg, sizeof(ioctl_add_perm_data))) {
++		kmem_cache_free(g_cache, node);
++		return -EFAULT;
++	}
++
++	write_lock(&token_rwlock);
++	int ret = add_node_to_tree(&g_token_perm_root, node);
++	write_unlock(&token_rwlock);
++	if (ret <= 0) {
++		kmem_cache_free(g_cache, node);
++		return ret;
++	}
++	return 0;
++}
++
++static int access_tokenid_remove_permission(struct file *file, void __user *uarg)
++{
++	if (!check_permission_for_set_token_permission())
++		return -EPERM;
++
++	uint32_t token = 0;
++	if (copy_from_user(&token, uarg, sizeof(token)))
++		return -EFAULT;
++
++	write_lock(&token_rwlock);
++	struct token_perm_node *target_node = remove_node_by_token(&g_token_perm_root, token);
++	if (target_node != NULL)
++		kmem_cache_free(g_cache, target_node);
++	write_unlock(&token_rwlock);
++
++	return 0;
++}
++
++static int access_tokenid_set_permission(struct file *file, void __user *uarg)
++{
++	if (!check_permission_for_set_token_permission())
++		return -EPERM;
++
++	ioctl_set_get_perm_data set_perm_data;
++	if (copy_from_user(&set_perm_data, uarg, sizeof(set_perm_data)))
++		return -EFAULT;
++
++	uint32_t idx = set_perm_data.op_code / UINT32_T_BITS;
++	if (idx >= MAX_PERM_GROUP_NUM) {
++		pr_err("%s: invalid op_code.\n", __func__);
++		return -EINVAL;
++	}
++
++	struct token_perm_node *target_node = NULL;
++	struct token_perm_node *parent_node = NULL;
++	write_lock(&token_rwlock);
++	find_node_by_token(g_token_perm_root, set_perm_data.token, &target_node, &parent_node);
++	if (target_node == NULL) {
++		write_unlock(&token_rwlock);
++		pr_err("%s: token not found.\n", __func__);
++		return -ENODATA;
++	}
++	uint32_t bit_idx = set_perm_data.op_code % UINT32_T_BITS;
++	if (set_perm_data.is_granted) {
++		target_node->perm_data.perm[idx] |= (uint32_t)0x01 << bit_idx;
++	} else {
++		target_node->perm_data.perm[idx] &= ~((uint32_t)0x01 << bit_idx);
++	}
++	write_unlock(&token_rwlock);
++	return 0;
++}
++
++static int access_tokenid_get_permission(struct file *file, void __user *uarg)
++{
++	ioctl_set_get_perm_data get_perm_data;
++	if (copy_from_user(&get_perm_data, uarg, sizeof(get_perm_data)))
++		return -EFAULT;
++
++	uint32_t idx = get_perm_data.op_code / UINT32_T_BITS;
++	if (idx >= MAX_PERM_GROUP_NUM) {
++		pr_err("%s: invalid op_code.\n", __func__);
++		return -EINVAL;
++	}
++
++	struct token_perm_node *target_node = NULL;
++	struct token_perm_node *parent_node = NULL;
++	read_lock(&token_rwlock);
++	find_node_by_token(g_token_perm_root, get_perm_data.token, &target_node, &parent_node);
++	if (target_node == NULL) {
++		read_unlock(&token_rwlock);
++		return -ENODATA;
++	}
++
++	uint32_t bit_idx = get_perm_data.op_code % UINT32_T_BITS;
++	int ret = (target_node->perm_data.perm[idx] & ((uint32_t)0x01 << bit_idx)) >> bit_idx;
++	read_unlock(&token_rwlock);
++	return ret;
++}
++
++typedef int (*access_token_id_func)(struct file *file, void __user *arg);
++
++static access_token_id_func g_func_array[ACCESS_TOKENID_MAX_NR] = {
++	NULL, /* reserved */
++	access_tokenid_get_tokenid,
++	access_tokenid_set_tokenid,
++	access_tokenid_get_ftokenid,
++	access_tokenid_set_ftokenid,
++	access_tokenid_add_permission,
++	access_tokenid_remove_permission,
++	access_tokenid_get_permission,
++	access_tokenid_set_permission,
++};
++
++static long access_tokenid_ioctl(struct file *file, unsigned int cmd,
++				 unsigned long arg)
++{
++	void __user *uarg = (void __user *)arg;
++	unsigned int func_cmd = _IOC_NR(cmd);
++
++	if (uarg == NULL) {
++		pr_err("%s: invalid user uarg\n", __func__);
++		return -EINVAL;
++	}
++
++	if (_IOC_TYPE(cmd) != ACCESS_TOKEN_ID_IOCTL_BASE) {
++		pr_err("%s: access tokenid magic fail, TYPE=%d\n",
++		       __func__, _IOC_TYPE(cmd));
++		return -EINVAL;
++	}
++
++	if (func_cmd >= ACCESS_TOKENID_MAX_NR) {
++		pr_err("%s: access tokenid cmd error, cmd:%d\n",
++			__func__, func_cmd);
++		return -EINVAL;
++	}
++
++	if (g_func_array[func_cmd])
++		return (*g_func_array[func_cmd])(file, uarg);
++
++	return -EINVAL;
++}
++
++static const struct file_operations access_tokenid_fops = {
++	.owner		= THIS_MODULE,
++	.unlocked_ioctl	= access_tokenid_ioctl,
++	.compat_ioctl	= access_tokenid_ioctl,
++};
++
++static struct miscdevice access_tokenid_device = {
++	.minor	= MISC_DYNAMIC_MINOR,
++	.name	= "access_token_id",
++	.fops	= &access_tokenid_fops,
++};
++
++static int access_tokenid_init_module(void)
++{
++	int err;
++
++	err = misc_register(&access_tokenid_device);
++	if (err < 0) {
++		pr_err("access_tokenid register failed\n");
++		return err;
++	}
++
++	g_cache = kmem_cache_create("access_token_node", sizeof(struct token_perm_node), 0, SLAB_HWCACHE_ALIGN, NULL);
++	if (g_cache == NULL) {
++		pr_err("access_tokenid kmem_cache create failed\n");
++		return -ENOMEM;
++	}
++	pr_info("access_tokenid init success\n");
++	return 0;
++}
++
++static void access_tokenid_exit_module(void)
++{
++	kmem_cache_destroy(g_cache);
++	misc_deregister(&access_tokenid_device);
++}
++
++/* module entry points */
++module_init(access_tokenid_init_module);
++module_exit(access_tokenid_exit_module);
+diff --git a/drivers/accesstokenid/access_tokenid.h b/drivers/accesstokenid/access_tokenid.h
+new file mode 100644
+index 000000000..7eb3119ef
+--- /dev/null
++++ b/drivers/accesstokenid/access_tokenid.h
+@@ -0,0 +1,73 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * access_tokenid.h
++ *
++ * Copyright (C) 2022-2023 Huawei Technologies Co., Ltd. All rights reserved.
++ *
++ */
++
++#ifndef _ACCESS_TOKEN_ID_H
++#define _ACCESS_TOKEN_ID_H
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++
++#define	ACCESS_TOKEN_ID_IOCTL_BASE	'A'
++#define MAX_PERM_GROUP_NUM 64
++
++enum {
++	GET_TOKEN_ID = 1,
++	SET_TOKEN_ID,
++	GET_FTOKEN_ID,
++	SET_FTOKEN_ID,
++	ADD_PERMISSIONS,
++	REMOVE_PERMISSIONS,
++	GET_PERMISSION,
++	SET_PERMISSION,
++	ACCESS_TOKENID_MAX_NR
++};
++
++typedef struct {
++	unsigned int token_uniqueid : 20;
++	unsigned int res : 5;
++	unsigned int render_flag : 1;
++	unsigned int dlp_flag : 1;
++	unsigned int type : 2;
++	unsigned int version : 3;
++} access_tokenid_inner;
++
++typedef struct {
++	uint32_t token;
++	uint32_t op_code;
++	bool is_granted;
++} ioctl_set_get_perm_data;
++
++typedef struct {
++	uint32_t token;
++	uint32_t perm[MAX_PERM_GROUP_NUM];
++} ioctl_add_perm_data;
++
++struct token_perm_node {
++	ioctl_add_perm_data perm_data;
++	struct token_perm_node *left;
++	struct token_perm_node *right;
++};
++
++#define	ACCESS_TOKENID_GET_TOKENID \
++	_IOR(ACCESS_TOKEN_ID_IOCTL_BASE, GET_TOKEN_ID, unsigned long long)
++#define	ACCESS_TOKENID_SET_TOKENID \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, SET_TOKEN_ID, unsigned long long)
++#define	ACCESS_TOKENID_GET_FTOKENID \
++	_IOR(ACCESS_TOKEN_ID_IOCTL_BASE, GET_FTOKEN_ID, unsigned long long)
++#define	ACCESS_TOKENID_SET_FTOKENID \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, SET_FTOKEN_ID, unsigned long long)
++#define	ACCESS_TOKENID_ADD_PERMISSIONS \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, ADD_PERMISSIONS, ioctl_add_perm_data)
++#define	ACCESS_TOKENID_REMOVE_PERMISSIONS \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, REMOVE_PERMISSIONS, uint32_t)
++#define	ACCESS_TOKENID_GET_PERMISSION \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, GET_PERMISSION, ioctl_set_get_perm_data)
++#define	ACCESS_TOKENID_SET_PERMISSION \
++	_IOW(ACCESS_TOKEN_ID_IOCTL_BASE, SET_PERMISSION, ioctl_set_get_perm_data)
++
++#endif /* _ACCESS_TOKEN_ID_H */
+diff --git a/drivers/android/Kconfig b/drivers/android/Kconfig
+index 606a9d07f..1842fddea 100644
+--- a/drivers/android/Kconfig
++++ b/drivers/android/Kconfig
+@@ -1,6 +1,11 @@
+ # SPDX-License-Identifier: GPL-2.0
+ menu "Android"
+ 
++config BINDER_SENDER_INFO
++	bool "OpenHarmony: binder sender info ioctl"
++	depends on ANDROID_BINDER_IPC
++	default n
++
+ config ANDROID_BINDER_IPC
+ 	bool "Android Binder IPC Driver"
+ 	depends on MMU
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index bc8bc9ee4..f5aefa10b 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -78,6 +78,9 @@
+ #include "binder_internal.h"
+ #include "binder_trace.h"
+ 
++
++#define BINDER_CURRENT_FEATURE_SET \
++	((IS_ENABLED(CONFIG_ACCESS_TOKENID) << 0) | (IS_ENABLED(CONFIG_BINDER_SENDER_INFO) << 2))
+ static HLIST_HEAD(binder_deferred_list);
+ static DEFINE_MUTEX(binder_deferred_lock);
+ 
+@@ -3135,6 +3138,10 @@ static void binder_transaction(struct binder_proc *proc,
+ 	t->from_pid = proc->pid;
+ 	t->from_tid = thread->pid;
+ 	t->sender_euid = current_euid();
++#ifdef CONFIG_ACCESS_TOKENID
++	t->sender_tokenid = current->token;
++	t->first_tokenid = current->ftoken;
++#endif
+ 	t->code = tr->code;
+ 	t->flags = tr->flags;
+ 	t->priority = task_nice(current);
+@@ -5075,8 +5082,20 @@ static int binder_thread_read(struct binder_proc *proc,
+ 			trd->sender_pid =
+ 				task_tgid_nr_ns(sender,
+ 						task_active_pid_ns(current));
++#ifdef CONFIG_BINDER_SENDER_INFO
++			binder_inner_proc_lock(thread->proc);
++			thread->sender_pid_nr = task_tgid_nr(sender);
++			binder_inner_proc_unlock(thread->proc);
++#endif
+ 		} else {
+-			trd->sender_pid = 0;
++			/* OpenHarmony services (samgr, render_service, ...) check the
++			 * caller pid of one-way calls too */
++			trd->sender_pid = (t->flags & TF_ONE_WAY) ? t->from_pid : 0;
++#ifdef CONFIG_BINDER_SENDER_INFO
++			binder_inner_proc_lock(thread->proc);
++			thread->sender_pid_nr = trd->sender_pid;
++			binder_inner_proc_unlock(thread->proc);
++#endif
+ 		}
+ 
+ 		ret = binder_apply_fd_fixups(proc, t);
+@@ -5155,6 +5174,12 @@ static int binder_thread_read(struct binder_proc *proc,
+ 		if (t_from)
+ 			binder_thread_dec_tmpref(t_from);
+ 		t->buffer->allow_user_free = 1;
++#ifdef CONFIG_ACCESS_TOKENID
++		binder_inner_proc_lock(thread->proc);
++		thread->tokens.sender_tokenid = t->sender_tokenid;
++		thread->tokens.first_tokenid = t->first_tokenid;
++		binder_inner_proc_unlock(thread->proc);
++#endif
+ 		if (cmd != BR_REPLY && !(t->flags & TF_ONE_WAY)) {
+ 			binder_inner_proc_lock(thread->proc);
+ 			t->to_parent = thread->transaction_stack;
+@@ -5857,6 +5882,65 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 		}
+ 		break;
+ 	}
++	case BINDER_FEATURE_SET: {
++		struct binder_feature_set __user *features = ubuf;
++
++		if (_IOC_SIZE(cmd) != sizeof(struct binder_feature_set)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		if (put_user((__u64)BINDER_CURRENT_FEATURE_SET, &features->feature_set)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++#ifdef CONFIG_ACCESS_TOKENID
++	case BINDER_GET_ACCESS_TOKEN: {
++		struct access_token __user *tokens = ubuf;
++		u64 token, ftoken;
++
++		if (_IOC_SIZE(cmd) != sizeof(struct access_token)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		binder_inner_proc_lock(proc);
++		token = thread->tokens.sender_tokenid;
++		ftoken = thread->tokens.first_tokenid;
++		binder_inner_proc_unlock(proc);
++		if (put_user(token, &tokens->sender_tokenid) ||
++		    put_user(ftoken, &tokens->first_tokenid)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++#endif
++#ifdef CONFIG_BINDER_SENDER_INFO
++	case BINDER_GET_SENDER_INFO: {
++		struct binder_sender_info __user *sender = ubuf;
++		u64 token = 0, ftoken = 0, sender_pid_nr;
++
++		if (_IOC_SIZE(cmd) != sizeof(struct binder_sender_info)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		binder_inner_proc_lock(proc);
++#ifdef CONFIG_ACCESS_TOKENID
++		token = thread->tokens.sender_tokenid;
++		ftoken = thread->tokens.first_tokenid;
++#endif
++		sender_pid_nr = thread->sender_pid_nr;
++		binder_inner_proc_unlock(proc);
++		if (put_user(token, &sender->tokens.sender_tokenid) ||
++		    put_user(ftoken, &sender->tokens.first_tokenid) ||
++		    put_user(sender_pid_nr, &sender->sender_pid_nr)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++#endif
+ 	case BINDER_GET_NODE_INFO_FOR_REF: {
+ 		struct binder_node_info_for_ref info;
+ 
+diff --git a/drivers/android/binder_internal.h b/drivers/android/binder_internal.h
+index 342574bfd..2644adb6c 100644
+--- a/drivers/android/binder_internal.h
++++ b/drivers/android/binder_internal.h
+@@ -506,6 +506,12 @@ struct binder_thread {
+ 	struct binder_stats stats;
+ 	atomic_t tmp_ref;
+ 	bool is_dead;
++#ifdef CONFIG_ACCESS_TOKENID
++	struct access_token tokens;
++#endif
++#ifdef CONFIG_BINDER_SENDER_INFO
++	__u64 sender_pid_nr;
++#endif
+ };
+ 
+ /**
+@@ -556,6 +562,10 @@ struct binder_transaction {
+ 	 * during thread teardown
+ 	 */
+ 	spinlock_t lock;
++#ifdef CONFIG_ACCESS_TOKENID
++	u64 sender_tokenid;
++	u64 first_tokenid;
++#endif
+ };
+ 
+ /**
+diff --git a/drivers/gpu/drm/drm_auth.c b/drivers/gpu/drm/drm_auth.c
+index e5013b870..65c28ab42 100644
+--- a/drivers/gpu/drm/drm_auth.c
++++ b/drivers/gpu/drm/drm_auth.c
+@@ -236,6 +236,10 @@ drm_master_check_perm(struct drm_device *dev, struct drm_file *file_priv)
+ 	    rcu_access_pointer(file_priv->pid) == task_tgid(current))
+ 		return 0;
+ 
++#ifdef CONFIG_OHOS_DRM_AUTH_ALL
++	/* HarmonyOS display HALs are not root: let them take a free master */
++	return 0;
++#endif
+ 	if (!capable(CAP_SYS_ADMIN))
+ 		return -EACCES;
+ 
+diff --git a/drivers/gpu/drm/drm_file.c b/drivers/gpu/drm/drm_file.c
+index ec820686b..6292e8973 100644
+--- a/drivers/gpu/drm/drm_file.c
++++ b/drivers/gpu/drm/drm_file.c
+@@ -147,6 +147,14 @@ struct drm_file *drm_file_alloc(struct drm_minor *minor)
+ 
+ 	/* for compatibility root is always authenticated */
+ 	file->authenticated = capable(CAP_SYS_ADMIN);
++#ifdef CONFIG_OHOS_DRM_AUTH_ALL
++	/*
++	 * HarmonyOS: the allocator host, the composer host and render_service
++	 * (Mesa) are separate non-root processes sharing buffers on the primary
++	 * node through PRIME, with no authenticator. KMS still requires master.
++	 */
++	file->authenticated = 1;
++#endif
+ 
+ 	INIT_LIST_HEAD(&file->lhead);
+ 	INIT_LIST_HEAD(&file->fbs);
+diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
+index e98b4e106..e9892bf9a 100644
+--- a/drivers/input/touchscreen/stmfts.c
++++ b/drivers/input/touchscreen/stmfts.c
+@@ -890,8 +890,39 @@ static int stmfts_suspend(struct device *dev)
+ static int stmfts_resume(struct device *dev)
+ {
+ 	struct stmfts_data *sdata = dev_get_drvdata(dev);
++	bool running;
++	int err;
++
++	err = stmfts_power_on(sdata);
++	if (err)
++		return err;
++
++	/*
++	 * stmfts_power_on() leaves sensing off (as at probe). If the input
++	 * device is still open, as on a phone whose userspace suspends with
++	 * the screen off (s2idle), switch sensing back on, or the touchscreen
++	 * stays dead after the first suspend.
++	 */
++	scoped_guard(mutex, &sdata->mutex) {
++		running = sdata->running;
++		if (running) {
++			err = i2c_smbus_write_byte(sdata->client,
++						   STMFTS_MS_MT_SENSE_ON);
++			if (err)
++				dev_err(dev, "failed to restart sensing: %d\n",
++					err);
++			if (sdata->hover_enabled &&
++			    i2c_smbus_write_byte(sdata->client,
++						 STMFTS_SS_HOVER_SENSE_ON))
++				dev_warn(dev, "failed to enable hover\n");
++		}
++	}
+ 
+-	return stmfts_power_on(sdata);
++	if (running && sdata->use_key &&
++	    i2c_smbus_write_byte(sdata->client, STMFTS_MS_KEY_SENSE_ON))
++		dev_warn(dev, "failed to enable touchkey\n");
++
++	return 0;
+ }
+ 
+ static const struct dev_pm_ops stmfts_pm_ops = {
+diff --git a/drivers/ohos/Kconfig b/drivers/ohos/Kconfig
+new file mode 100644
+index 000000000..09e8f3aed
+--- /dev/null
++++ b/drivers/ohos/Kconfig
+@@ -0,0 +1,80 @@
++# SPDX-License-Identifier: GPL-2.0
++menuconfig OHOS
++	bool "OpenHarmony / HarmonyOS userspace support"
++	default n
++	help
++	  Kernel interfaces the HarmonyOS 5 (OpenHarmony 5.x) userspace expects
++	  from the OpenHarmony kernel and that mainline Linux does not have.
++	  Bring-up helpers for running a HarmonyOS OTA userspace on a phone
++	  that never shipped it (hmos2dream2lte).
++
++if OHOS
++
++config OHOS_ASHMEM
++	bool "/dev/ashmem shared memory device"
++	depends on SHMEM
++	default y
++	help
++	  OpenHarmony's c_utils (Ashmem, used by IPC, graphics, media and
++	  more) opens /dev/ashmem and checks that it is a character device.
++	  Mainline removed the Android ashmem driver. This is a small
++	  replacement on top of shmem: name, size, protection mask and mmap.
++	  Pinning is accepted but memory is never purged.
++
++config OHOS_UNAME_RELEASE
++	string "Kernel release reported to userspace (uname -r)"
++	default "5.10.0"
++	help
++	  HarmonyOS runs on the OpenHarmony 5.10 kernel, and its userspace
++	  decides on kernel features from uname. libuv (the ArkTS event loop
++	  of every app) uses io_uring when the release is 5.10.186 or newer,
++	  but the app seccomp filter does not allow io_uring_setup: every
++	  app is killed with SIGSYS on a 7.x release. This string replaces
++	  utsname()->release at boot (hmos.uname=<release> overrides it, an
++	  empty string keeps the real release). The kernel banner and
++	  /proc/version's build line still show the real version.
++
++config OHOS_BRINGUP_NOREBOOT
++	bool "Allow refusing HarmonyOS init 'panic' reboots (hmos.noreboot=1)"
++	default n
++
++config OHOS_BRINGUP_PERMISSIVE
++	bool "Allow forcing SELinux permissive (hmos.permissive=1)"
++	depends on SECURITY_SELINUX_DEVELOP
++	default n
++
++config OHOS_FS_EMU
++	bool "Emulate hmdfs and sharefs mounts (tmpfs + bind)"
++	depends on TMPFS
++	default n
++	help
++	  HarmonyOS storage_daemon needs the hmdfs and sharefs filesystems to
++	  start a user. Emulate their local (non-distributed) views.
++
++config OHOS_FSVERITY_STUB
++	bool "Accept fs-verity / code-sign enable ioctls as no-ops"
++	default n
++	help
++	  Lets HarmonyOS installd install HAPs with native libraries.
++	  No integrity is enforced.
++
++config OHOS_MEMCG_KNOBS
++	bool "Accept the HarmonyOS memmgr memcg files (hyperhold/zswapd)"
++	depends on MEMCG_V1
++	default n
++	help
++	  memmgrservice writes memory.app_score, memory.name and the zswapd
++	  parameters of every app memcg and fails to start without them.
++	  Values are stored and read back; nothing acts on them.
++
++config OHOS_DRM_AUTH_ALL
++	bool "Treat every DRM client as authenticated (HarmonyOS display HALs)"
++	depends on DRM
++	default n
++	help
++	  The allocator host, the composer host and render_service (Mesa)
++	  share buffers on the primary node of a display controller without
++	  a render node (exynos-drm). Let them all import/export PRIME
++	  buffers and take a free DRM master. KMS still requires master.
++
++endif
+diff --git a/drivers/ohos/Makefile b/drivers/ohos/Makefile
+new file mode 100644
+index 000000000..d87c35ac0
+--- /dev/null
++++ b/drivers/ohos/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0
++obj-$(CONFIG_OHOS_ASHMEM)	+= ashmem.o
++obj-$(CONFIG_OHOS)		+= uname.o
+diff --git a/drivers/ohos/ashmem.c b/drivers/ohos/ashmem.c
+new file mode 100644
+index 000000000..30883211d
+--- /dev/null
++++ b/drivers/ohos/ashmem.c
+@@ -0,0 +1,306 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * /dev/ashmem for the HarmonyOS userspace on mainline Linux.
++ *
++ * OpenHarmony's c_utils Ashmem class (and everything built on it: IPC
++ * parcels with large payloads, graphics, media, the window manager) opens
++ * /dev/ashmem, checks that it is a character device and drives it with the
++ * Android ashmem ioctls. The Android driver left staging in Linux 5.18.
++ *
++ * This is a minimal reimplementation on shmem, in the spirit of the old
++ * driver: an area gets a name and a size, and its shmem backing file is
++ * created on the first mmap. Shared mappings map that file (so every
++ * process that receives the fd over binder sees the same pages), private
++ * mappings are anonymous. The protection mask can only be narrowed.
++ * Pinning is accepted and memory is never purged, which ashmem users must
++ * cope with anyway (ASHMEM_PIN may always return "not purged").
++ */
++#define pr_fmt(fmt) "ashmem: " fmt
++
++#include <linux/compat.h>
++#include <linux/fs.h>
++#include <linux/miscdevice.h>
++#include <linux/mm.h>
++#include <linux/mman.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/shmem_fs.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++
++#define ASHMEM_NAME_LEN		256
++#define ASHMEM_NAME_PREFIX	"dev/ashmem/"
++#define ASHMEM_NAME_PREFIX_LEN	(sizeof(ASHMEM_NAME_PREFIX) - 1)
++#define ASHMEM_FULL_NAME_LEN	(ASHMEM_NAME_LEN + ASHMEM_NAME_PREFIX_LEN)
++
++#define ASHMEM_NOT_PURGED	0
++#define ASHMEM_IS_PINNED	1
++
++struct ashmem_pin {
++	__u32 offset;
++	__u32 len;
++};
++
++#define __ASHMEMIOC		0x77
++#define ASHMEM_SET_NAME		_IOW(__ASHMEMIOC, 1, char[ASHMEM_NAME_LEN])
++#define ASHMEM_GET_NAME		_IOR(__ASHMEMIOC, 2, char[ASHMEM_NAME_LEN])
++#define ASHMEM_SET_SIZE		_IOW(__ASHMEMIOC, 3, size_t)
++#define ASHMEM_GET_SIZE		_IO(__ASHMEMIOC, 4)
++#define ASHMEM_SET_PROT_MASK	_IOW(__ASHMEMIOC, 5, unsigned long)
++#define ASHMEM_GET_PROT_MASK	_IO(__ASHMEMIOC, 6)
++#define ASHMEM_PIN		_IOW(__ASHMEMIOC, 7, struct ashmem_pin)
++#define ASHMEM_UNPIN		_IOW(__ASHMEMIOC, 8, struct ashmem_pin)
++#define ASHMEM_GET_PIN_STATUS	_IO(__ASHMEMIOC, 9)
++#define ASHMEM_PURGE_ALL_CACHES	_IO(__ASHMEMIOC, 10)
++#define ASHMEM_GET_FILE_ID	_IOR(__ASHMEMIOC, 11, unsigned long)
++
++#define PROT_MASK		(PROT_EXEC | PROT_READ | PROT_WRITE)
++
++struct ashmem_area {
++	struct mutex lock;
++	char name[ASHMEM_FULL_NAME_LEN];	/* "dev/ashmem/<name>" */
++	size_t size;
++	unsigned long prot_mask;
++	struct file *file;			/* shmem backing, after the first mmap */
++};
++
++static int ashmem_open(struct inode *inode, struct file *file)
++{
++	struct ashmem_area *asma;
++	int ret;
++
++	ret = generic_file_open(inode, file);
++	if (ret)
++		return ret;
++	asma = kzalloc(sizeof(*asma), GFP_KERNEL);
++	if (!asma)
++		return -ENOMEM;
++	mutex_init(&asma->lock);
++	strscpy(asma->name, ASHMEM_NAME_PREFIX, sizeof(asma->name));
++	asma->prot_mask = PROT_MASK;
++	file->private_data = asma;
++	return 0;
++}
++
++static int ashmem_release(struct inode *ignored, struct file *file)
++{
++	struct ashmem_area *asma = file->private_data;
++
++	if (asma->file)
++		fput(asma->file);
++	kfree(asma);
++	return 0;
++}
++
++static int ashmem_mmap_prepare(struct vm_area_desc *desc)
++{
++	struct ashmem_area *asma = desc->file->private_data;
++	struct vm_area_desc shm;
++	int ret = 0;
++
++	mutex_lock(&asma->lock);
++	if (!asma->size) {
++		ret = -EINVAL;
++		goto out;
++	}
++	if (vma_desc_size(desc) > PAGE_ALIGN(asma->size)) {
++		ret = -EINVAL;
++		goto out;
++	}
++	/* the requested protection must be within the area's mask */
++	if ((vma_desc_test(desc, VMA_READ_BIT) && !(asma->prot_mask & PROT_READ)) ||
++	    (vma_desc_test(desc, VMA_WRITE_BIT) && !(asma->prot_mask & PROT_WRITE)) ||
++	    (vma_desc_test(desc, VMA_EXEC_BIT) && !(asma->prot_mask & PROT_EXEC))) {
++		ret = -EPERM;
++		goto out;
++	}
++	/* ...and mprotect() must not widen it later */
++	if (!(asma->prot_mask & PROT_READ))
++		vma_desc_clear_flags(desc, VMA_MAYREAD_BIT);
++	if (!(asma->prot_mask & PROT_WRITE))
++		vma_desc_clear_flags(desc, VMA_MAYWRITE_BIT);
++	if (!(asma->prot_mask & PROT_EXEC))
++		vma_desc_clear_flags(desc, VMA_MAYEXEC_BIT);
++
++	if (!asma->file) {
++		struct file *vmfile;
++
++		vmfile = shmem_file_setup(asma->name, asma->size,
++					  mk_vma_flags(VMA_NORESERVE_BIT));
++		if (IS_ERR(vmfile)) {
++			ret = PTR_ERR(vmfile);
++			goto out;
++		}
++		asma->file = vmfile;
++	}
++
++	if (!vma_desc_test(desc, VMA_MAYSHARE_BIT)) {
++		/* private mapping: plain anonymous memory, as on Android */
++		vma_desc_set_anonymous(desc);
++		goto out;
++	}
++
++	/* let shmem set up its vm_ops for its own file, then map that file */
++	shm = *desc;
++	shm.file = asma->file;
++	shm.vm_file = asma->file;
++	ret = vfs_mmap_prepare(asma->file, &shm);
++	if (ret)
++		goto out;
++	desc->vm_ops = shm.vm_ops;
++	desc->private_data = shm.private_data;
++	desc->vm_file = get_file(asma->file);	/* the mmap core takes this reference */
++out:
++	mutex_unlock(&asma->lock);
++	return ret;
++}
++
++static int set_name(struct ashmem_area *asma, void __user *name)
++{
++	char local[ASHMEM_NAME_LEN];
++	long len;
++	int ret = 0;
++
++	len = strncpy_from_user(local, name, ASHMEM_NAME_LEN);
++	if (len < 0)
++		return len;
++	local[ASHMEM_NAME_LEN - 1] = '\0';
++	mutex_lock(&asma->lock);
++	if (asma->file)			/* cannot rename a mapped area */
++		ret = -EINVAL;
++	else
++		strscpy(asma->name + ASHMEM_NAME_PREFIX_LEN, local, ASHMEM_NAME_LEN);
++	mutex_unlock(&asma->lock);
++	return ret;
++}
++
++static int get_name(struct ashmem_area *asma, void __user *name)
++{
++	char local[ASHMEM_NAME_LEN];
++	size_t len;
++
++	mutex_lock(&asma->lock);
++	if (asma->name[ASHMEM_NAME_PREFIX_LEN] != '\0')
++		strscpy(local, asma->name + ASHMEM_NAME_PREFIX_LEN, sizeof(local));
++	else
++		strscpy(local, "dev/ashmem", sizeof(local));
++	mutex_unlock(&asma->lock);
++	len = strlen(local) + 1;
++	return copy_to_user(name, local, len) ? -EFAULT : 0;
++}
++
++static int set_prot_mask(struct ashmem_area *asma, unsigned long prot)
++{
++	int ret = 0;
++
++	mutex_lock(&asma->lock);
++	if ((asma->prot_mask & prot) != prot)	/* only narrowing is allowed */
++		ret = -EINVAL;
++	else
++		asma->prot_mask = prot;
++	mutex_unlock(&asma->lock);
++	return ret;
++}
++
++static long ashmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct ashmem_area *asma = file->private_data;
++	long ret = -ENOTTY;
++
++	switch (cmd) {
++	case ASHMEM_SET_NAME:
++		ret = set_name(asma, (void __user *)arg);
++		break;
++	case ASHMEM_GET_NAME:
++		ret = get_name(asma, (void __user *)arg);
++		break;
++	case ASHMEM_SET_SIZE:
++		mutex_lock(&asma->lock);
++		if (asma->file) {
++			ret = -EINVAL;
++		} else {
++			asma->size = (size_t)arg;
++			ret = 0;
++		}
++		mutex_unlock(&asma->lock);
++		break;
++	case ASHMEM_GET_SIZE:
++		ret = asma->size;
++		break;
++	case ASHMEM_SET_PROT_MASK:
++		ret = set_prot_mask(asma, arg);
++		break;
++	case ASHMEM_GET_PROT_MASK:
++		ret = asma->prot_mask;
++		break;
++	case ASHMEM_PIN:
++		ret = ASHMEM_NOT_PURGED;
++		break;
++	case ASHMEM_UNPIN:
++		ret = 0;
++		break;
++	case ASHMEM_GET_PIN_STATUS:
++		ret = ASHMEM_IS_PINNED;
++		break;
++	case ASHMEM_PURGE_ALL_CACHES:
++		ret = capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
++		break;
++	case ASHMEM_GET_FILE_ID: {
++		unsigned long ino;
++
++		mutex_lock(&asma->lock);
++		ino = asma->file ? file_inode(asma->file)->i_ino : file_inode(file)->i_ino;
++		mutex_unlock(&asma->lock);
++		ret = copy_to_user((void __user *)arg, &ino, sizeof(ino)) ? -EFAULT : 0;
++		break;
++	}
++	}
++	return ret;
++}
++
++#ifdef CONFIG_COMPAT
++static long ashmem_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	/* 32-bit callers encode size_t / unsigned long with 4 bytes */
++	switch (cmd) {
++	case _IOW(__ASHMEMIOC, 3, compat_size_t):
++		cmd = ASHMEM_SET_SIZE;
++		break;
++	case _IOW(__ASHMEMIOC, 5, compat_ulong_t):
++		cmd = ASHMEM_SET_PROT_MASK;
++		break;
++	case _IOR(__ASHMEMIOC, 11, compat_ulong_t):
++		return -ENOTTY;
++	}
++	return ashmem_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
++}
++#endif
++
++static const struct file_operations ashmem_fops = {
++	.owner = THIS_MODULE,
++	.open = ashmem_open,
++	.release = ashmem_release,
++	.mmap_prepare = ashmem_mmap_prepare,
++	.unlocked_ioctl = ashmem_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl = ashmem_compat_ioctl,
++#endif
++	.llseek = noop_llseek,
++};
++
++static struct miscdevice ashmem_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "ashmem",
++	.fops = &ashmem_fops,
++	.mode = 0666,
++};
++
++static int __init ashmem_init(void)
++{
++	int ret = misc_register(&ashmem_misc);
++
++	if (ret)
++		pr_err("failed to register misc device: %d\n", ret);
++	return ret;
++}
++device_initcall(ashmem_init);
+diff --git a/drivers/ohos/uname.c b/drivers/ohos/uname.c
+new file mode 100644
+index 000000000..bfe32964c
+--- /dev/null
++++ b/drivers/ohos/uname.c
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Report an OpenHarmony-like kernel release to userspace (see OHOS_UNAME_RELEASE).
++ */
++#include <linux/init.h>
++#include <linux/printk.h>
++#include <linux/rwsem.h>
++#include <linux/string.h>
++#include <linux/utsname.h>
++
++static char ohos_release[__NEW_UTS_LEN + 1] __initdata = CONFIG_OHOS_UNAME_RELEASE;
++
++static int __init ohos_uname_setup(char *s)
++{
++	strscpy(ohos_release, s, sizeof(ohos_release));
++	return 1;
++}
++__setup("hmos.uname=", ohos_uname_setup);
++
++static int __init ohos_uname_init(void)
++{
++	char real[__NEW_UTS_LEN + 1];
++
++	if (!ohos_release[0])
++		return 0;
++	down_write(&uts_sem);
++	strscpy(real, init_uts_ns.name.release, sizeof(real));
++	strscpy(init_uts_ns.name.release, ohos_release, sizeof(init_uts_ns.name.release));
++	up_write(&uts_sem);
++	pr_info("ohos: uname release %s (real %s)\n", ohos_release, real);
++	return 0;
++}
++core_initcall(ohos_uname_init);
+diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
+index c2e4b31b6..89e5a1c34 100644
+--- a/drivers/tty/sysrq.c
++++ b/drivers/tty/sysrq.c
+@@ -1203,6 +1203,10 @@ EXPORT_SYMBOL(unregister_sysrq_key);
+  * However, if the first character is an underscore,
+  * all characters are processed.
+  */
++#ifdef CONFIG_OHOS_BRINGUP_NOREBOOT
++extern bool hmos_noreboot;
++#endif
++
+ static ssize_t write_sysrq_trigger(struct file *file, const char __user *buf,
+ 				   size_t count, loff_t *ppos)
+ {
+@@ -1215,6 +1219,14 @@ static ssize_t write_sysrq_trigger(struct file *file, const char __user *buf,
+ 		if (get_user(c, buf + i))
+ 			return -EFAULT;
+ 
++#ifdef CONFIG_OHOS_BRINGUP_NOREBOOT
++		/* HarmonyOS init "panics" by writing 'c' here */
++		if (hmos_noreboot && (c == 'c' || c == 'b' || c == 'o')) {
++			pr_emerg("hmos: refusing sysrq '%c' from %s[%d] (hmos.noreboot=1)\n",
++				 c, current->comm, task_pid_nr(current));
++			return count;
++		}
++#endif
+ 		if (c == '_')
+ 			bulk = true;
+ 		else
+diff --git a/fs/Makefile b/fs/Makefile
+index 16f1108b6..61e74351c 100644
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -31,6 +31,7 @@ obj-$(CONFIG_AIO)               += aio.o
+ obj-$(CONFIG_FS_DAX)		+= dax.o
+ obj-$(CONFIG_FS_ENCRYPTION)	+= crypto/
+ obj-$(CONFIG_FS_VERITY)		+= verity/
++obj-$(CONFIG_OHOS_FS_EMU)	+= ohos_fs_emu.o
+ obj-$(CONFIG_FILE_LOCKING)      += locks.o
+ obj-$(CONFIG_BINFMT_MISC)	+= binfmt_misc.o
+ obj-$(CONFIG_BINFMT_MISC_BPF)	+= binfmt_misc_bpf.o
+diff --git a/fs/internal.h b/fs/internal.h
+index e833c7e6e..76bce8419 100644
+--- a/fs/internal.h
++++ b/fs/internal.h
+@@ -89,6 +89,11 @@ void mnt_put_write_access_file(struct file *file);
+ extern void dissolve_on_fput(struct vfsmount *);
+ extern bool may_mount(void);
+ 
++#ifdef CONFIG_OHOS_FS_EMU
++bool ohos_fs_emu_type(const char *type);
++long ohos_fs_emu_mount(const char *dev, const char __user *udir,
++		       const char *type, unsigned long flags);
++#endif
+ int path_mount(const char *dev_name, const struct path *path,
+ 		const char *type_page, unsigned long flags, void *data_page);
+ int path_umount(const struct path *path, int flags);
+diff --git a/fs/ioctl.c b/fs/ioctl.c
+index 1c152c2b1..96beecd21 100644
+--- a/fs/ioctl.c
++++ b/fs/ioctl.c
+@@ -495,6 +495,26 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
+ 	void __user *argp = (void __user *)arg;
+ 	struct inode *inode = file_inode(filp);
+ 
++#ifdef CONFIG_OHOS_FSVERITY_STUB
++	/*
++	 * HarmonyOS installd enables fs-verity / code signing on every native
++	 * library it installs and aborts the install when that fails. Accept
++	 * FS_IOC_ENABLE_VERITY ('f', 133) and FS_IOC_ENABLE_CODE_SIGN ('f', 200)
++	 * on regular files as a no-op, and report them as verity files.
++	 */
++	if (_IOC_TYPE(cmd) == 'f' && _IOC_DIR(cmd) == _IOC_WRITE &&
++	    (_IOC_NR(cmd) == 133 || _IOC_NR(cmd) == 200) && S_ISREG(inode->i_mode))
++		return 0;
++	if (cmd == FS_IOC_GETFLAGS && S_ISREG(inode->i_mode)) {
++		unsigned int flags;
++		int err = ioctl_getflags(filp, argp);
++
++		if (!err && !get_user(flags, (unsigned int __user *)argp))
++			err = put_user(flags | FS_VERITY_FL, (unsigned int __user *)argp);
++		return err;
++	}
++#endif
++
+ 	switch (cmd) {
+ 	case FIOCLEX:
+ 		set_close_on_exec(fd, 1);
+diff --git a/fs/namespace.c b/fs/namespace.c
+index 9f6ec35c7..d5ac7ab20 100644
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -4562,6 +4562,11 @@ SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
+ 	if (IS_ERR(options))
+ 		goto out_data;
+ 
++#ifdef CONFIG_OHOS_FS_EMU
++	if (kernel_dev && !(flags & (MS_REMOUNT | MS_BIND)) && ohos_fs_emu_type(kernel_type))
++		ret = ohos_fs_emu_mount(kernel_dev, dir_name, kernel_type, flags);
++	else
++#endif
+ 	ret = do_mount(kernel_dev, dir_name, kernel_type, flags, options);
+ 
+ 	kfree(options);
+diff --git a/fs/ohos_fs_emu.c b/fs/ohos_fs_emu.c
+new file mode 100644
+index 000000000..808d631c2
+--- /dev/null
++++ b/fs/ohos_fs_emu.c
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HarmonyOS storage_daemon mounts "hmdfs" (distributed fs) and "sharefs" on
++ * every user start and gives up on the user when that fails. Mainline has
++ * neither, so emulate the local-only behaviour with what exists:
++ *
++ *   hmdfs   src -> dst : tmpfs on dst with device_view/local, merge_view and
++ *                        cloud_merge_view, each a bind mount of src
++ *   sharefs src -> dst : bind mount of src
++ *
++ * Port of the hmos2sweet/hmos2star2lte emulation to the path_mount() API.
++ */
++#define pr_fmt(fmt) "ohos_fs_emu: " fmt
++
++#include <linux/fs.h>
++#include <linux/gfp.h>
++#include <linux/mount.h>
++#include <linux/namei.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/uaccess.h>
++#include <uapi/linux/mount.h>
++#include "internal.h"
++
++bool ohos_fs_emu_type(const char *type)
++{
++	return type && (!strcmp(type, "hmdfs") || !strcmp(type, "sharefs"));
++}
++
++static int emu_mount(const char *dev, const char *dir, const char *type,
++		     unsigned long flags, void *data_page)
++{
++	struct path path;
++	int ret;
++
++	ret = kern_path(dir, LOOKUP_FOLLOW, &path);
++	if (ret)
++		return ret;
++	ret = path_mount(dev, &path, type, flags, data_page);
++	path_put(&path);
++	return ret;
++}
++
++static int emu_mkdir(const char *dir, umode_t mode)
++{
++	CLASS(filename_kernel, name)(dir);
++	int ret = filename_mkdirat(AT_FDCWD, name, mode);
++
++	return ret == -EEXIST ? 0 : ret;
++}
++
++long ohos_fs_emu_mount(const char *dev, const char __user *udir,
++		       const char *type, unsigned long flags)
++{
++	static const char * const views[] = {
++		"device_view/local", "merge_view", "cloud_merge_view",
++	};
++	char *dir, *p = NULL, *opts = NULL;
++	long ret;
++	int i;
++
++	dir = strndup_user(udir, PATH_MAX);
++	if (IS_ERR(dir))
++		return PTR_ERR(dir);
++
++	if (!strcmp(type, "sharefs")) {
++		ret = emu_mount(dev, dir, NULL, MS_BIND, NULL);
++		goto out;
++	}
++
++	p = kmalloc(PATH_MAX, GFP_KERNEL);
++	/* path_mount() NUL-terminates the data at PAGE_SIZE - 1: give it a page */
++	opts = (char *)get_zeroed_page(GFP_KERNEL);
++	if (!p || !opts) {
++		ret = -ENOMEM;
++		goto out;
++	}
++	strscpy(opts, "mode=0711", PAGE_SIZE);
++	ret = emu_mount("hmdfs", dir, "tmpfs",
++			flags & (MS_NOSUID | MS_NODEV | MS_NOEXEC), opts);
++	if (ret)
++		goto out;
++
++	snprintf(p, PATH_MAX, "%s/device_view", dir);
++	ret = emu_mkdir(p, 0711);
++	for (i = 0; !ret && i < ARRAY_SIZE(views); i++) {
++		snprintf(p, PATH_MAX, "%s/%s", dir, views[i]);
++		ret = emu_mkdir(p, 0711);
++		if (!ret)
++			ret = emu_mount(dev, p, NULL, MS_BIND, NULL);
++		if (ret)
++			pr_warn("bind %s -> %s failed %ld\n", dev, p, ret);
++	}
++out:
++	if (ret)
++		pr_warn("%s %s -> %s failed %ld\n", type, dev, dir, ret);
++	if (opts)
++		free_page((unsigned long)opts);
++	kfree(p);
++	kfree(dir);
++	return ret;
++}
+diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
+index 7d1c0ce18..89591bb4a 100644
+--- a/include/linux/memcontrol.h
++++ b/include/linux/memcontrol.h
+@@ -199,9 +199,17 @@ struct obj_cgroup {
+  * statistics based on the statistics developed by Rik Van Riel for clock-pro,
+  * to help the administrator determine what knobs to tune.
+  */
++#define HMOS_MEMCG_NVALS 24
++
+ struct mem_cgroup {
+ 	struct cgroup_subsys_state css;
+ 
++#ifdef CONFIG_OHOS_MEMCG_KNOBS
++	/* HarmonyOS memmgr knobs (mm/ohos_memcg.c): stored, nothing acts on them */
++	char hmos_name[64];
++	u64 hmos_vals[HMOS_MEMCG_NVALS];
++#endif
++
+ 	/* Private memcg ID. Used to ID objects that outlive the cgroup */
+ 	struct mem_cgroup_private_id id;
+ 
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 12a7e094a..7f90da07c 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1685,6 +1685,12 @@ struct task_struct {
+ 	struct unwind_task_info		unwind_info;
+ #endif
+ 
++#ifdef CONFIG_ACCESS_TOKENID
++	/* OpenHarmony access token (/dev/access_token_id, binder) */
++	u64				token;
++	u64				ftoken;
++#endif
++
+ 	/* CPU-specific state of this task: */
+ 	struct thread_struct		thread;
+ 
+diff --git a/include/uapi/linux/android/binder.h b/include/uapi/linux/android/binder.h
+index 701cad36d..d30f49edc 100644
+--- a/include/uapi/linux/android/binder.h
++++ b/include/uapi/linux/android/binder.h
+@@ -274,6 +274,26 @@ enum {
+ 	BINDER_GET_EXTENDED_ERROR	= _IOWR('b', 17, struct binder_extended_error),
+ };
+ 
++/* OpenHarmony binder extensions */
++struct binder_feature_set {
++	__u64 feature_set;
++};
++
++struct access_token {
++	__u64 sender_tokenid;
++	__u64 first_tokenid;
++	__u64 reserved[2];
++};
++
++struct binder_sender_info {
++	struct access_token tokens;
++	__u64 sender_pid_nr;
++};
++
++#define BINDER_FEATURE_SET	_IOWR('b', 30, struct binder_feature_set)
++#define BINDER_GET_ACCESS_TOKEN	_IOWR('b', 31, struct access_token)
++#define BINDER_GET_SENDER_INFO	_IOWR('b', 32, struct binder_sender_info)
++
+ /*
+  * NOTE: Two special error codes you should check for when calling
+  * in to the driver are:
+diff --git a/kernel/fork.c b/kernel/fork.c
+index 394906afa..a02c7415d 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -982,6 +982,10 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
+ 	tsk->splice_pipe = NULL;
+ 	tsk->task_frag.page = NULL;
+ 	tsk->wake_q.next = NULL;
++#ifdef CONFIG_ACCESS_TOKENID
++	tsk->token = orig->token;
++	tsk->ftoken = 0;
++#endif
+ 	tsk->worker_private = NULL;
+ 
+ 	kcov_task_init(tsk);
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+index 5b9691f45..e8a652f5e 100644
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -735,6 +735,21 @@ DEFINE_MUTEX(system_transition_mutex);
+  *
+  * reboot doesn't sync: do that yourself before calling this.
+  */
++#ifdef CONFIG_OHOS_BRINGUP_NOREBOOT
++/*
++ * HarmonyOS init reboots with reason "panic" when a "critical" service keeps
++ * crashing. During bring-up that turns every missing driver into a reboot loop;
++ * with hmos.noreboot=1 the request is refused and logged instead.
++ */
++bool hmos_noreboot;
++static int __init hmos_noreboot_setup(char *str)
++{
++	hmos_noreboot = (str && *str == '1');
++	return 1;
++}
++__setup("hmos.noreboot=", hmos_noreboot_setup);
++#endif
++
+ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		void __user *, arg)
+ {
+@@ -790,6 +805,7 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		do_exit(0);
+ 
+ 	case LINUX_REBOOT_CMD_POWER_OFF:
++		pr_emerg("hmos: power off requested by %s[%d]\n", current->comm, task_pid_nr(current));
+ 		kernel_power_off();
+ 		do_exit(0);
+ 		break;
+@@ -802,6 +818,22 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		}
+ 		buffer[sizeof(buffer) - 1] = '\0';
+ 
++#ifdef CONFIG_OHOS_BRINGUP_NOREBOOT
++		if (hmos_noreboot && strstr(buffer, "panic")) {
++			pr_emerg("hmos: refusing reboot(\"panic\") from %s[%d] (hmos.noreboot=1)\n",
++				 current->comm, task_pid_nr(current));
++			ret = -EPERM;
++			break;
++		}
++#endif
++		pr_emerg("hmos: reboot(\"%s\") requested by %s[%d]\n", buffer, current->comm,
++			 task_pid_nr(current));
++		/* HarmonyOS asks for "shutdown" through RESTART2 on some paths */
++		if (!strncmp(buffer, "shutdown", 8) || !strncmp(buffer, "poweroff", 8)) {
++			kernel_power_off();
++			do_exit(0);
++		}
++
+ 		kernel_restart(buffer);
+ 		break;
+ 
+diff --git a/mm/Makefile b/mm/Makefile
+index 1aef2124e..21b28b31e 100644
+--- a/mm/Makefile
++++ b/mm/Makefile
+@@ -102,6 +102,7 @@ obj-$(CONFIG_TRANSPARENT_HUGEPAGE) += huge_memory.o khugepaged.o
+ obj-$(CONFIG_PAGE_COUNTER) += page_counter.o
+ obj-$(CONFIG_LIVEUPDATE_MEMFD) += memfd_luo.o
+ obj-$(CONFIG_MEMCG_V1) += memcontrol-v1.o
++obj-$(CONFIG_OHOS_MEMCG_KNOBS) += ohos_memcg.o
+ obj-$(CONFIG_MEMCG) += memcontrol.o vmpressure.o
+ ifdef CONFIG_BPF_SYSCALL
+ obj-$(CONFIG_MEMCG) += bpf_memcontrol.o
+diff --git a/mm/ohos_memcg.c b/mm/ohos_memcg.c
+new file mode 100644
+index 000000000..5c23dee76
+--- /dev/null
++++ b/mm/ohos_memcg.c
+@@ -0,0 +1,107 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HarmonyOS memmgrservice configures the hyperhold/zswapd extensions of the
++ * OpenHarmony kernel through extra memcg v1 files (memory.name,
++ * memory.app_score, memory.zswapd_*, ...). When a write fails its init
++ * fails, it never publishes SA 1909, and every client (SceneBoard on each
++ * window occlusion change) then blocks ~1.2 s waiting for it. Provide the
++ * files: values are stored and read back, nothing acts on them.
++ *
++ * Port of hmos2sweet's patch 0015 to the mainline memcg v1 split.
++ */
++#include <linux/cgroup.h>
++#include <linux/init.h>
++#include <linux/memcontrol.h>
++#include <linux/seq_file.h>
++#include <linux/string.h>
++
++static int hmos_memcg_name_show(struct seq_file *m, void *v)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(seq_css(m));
++
++	seq_printf(m, "%s\n", memcg->hmos_name);
++	return 0;
++}
++
++static ssize_t hmos_memcg_name_write(struct kernfs_open_file *of, char *buf,
++				     size_t nbytes, loff_t off)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(of_css(of));
++
++	strscpy(memcg->hmos_name, strstrip(buf), sizeof(memcg->hmos_name));
++	return nbytes;
++}
++
++static int hmos_memcg_val_show(struct seq_file *m, void *v)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(seq_css(m));
++	unsigned int i = seq_cft(m)->private;
++
++	seq_printf(m, "%llu\n", i < HMOS_MEMCG_NVALS ? memcg->hmos_vals[i] : 0);
++	return 0;
++}
++
++static ssize_t hmos_memcg_val_write(struct kernfs_open_file *of, char *buf,
++				    size_t nbytes, loff_t off)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(of_css(of));
++	unsigned int i = of_cft(of)->private;
++	unsigned long long v = 0;
++
++	/* multi-value params ("0 0 50") keep their first number */
++	if (sscanf(strstrip(buf), "%llu", &v) < 1)
++		v = 0;
++	if (i < HMOS_MEMCG_NVALS)
++		memcg->hmos_vals[i] = v;
++	return nbytes;
++}
++
++static int hmos_memcg_info_show(struct seq_file *m, void *v)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(seq_css(m));
++
++	seq_printf(m, "memcg score: %llu\nmemcg ub_mem2zram_ratio: %llu\n"
++		   "memcg ub_zram2ufs_ratio: %llu\nmemcg refault_threshold: %llu\n",
++		   memcg->hmos_vals[0], memcg->hmos_vals[1], memcg->hmos_vals[2],
++		   memcg->hmos_vals[3]);
++	return 0;
++}
++
++#define HMOS_MEMCG_VAL(n, idx) { .name = n, .private = idx, \
++	.seq_show = hmos_memcg_val_show, .write = hmos_memcg_val_write }
++
++static struct cftype hmos_memcg_files[] = {
++	{ .name = "name", .seq_show = hmos_memcg_name_show, .write = hmos_memcg_name_write },
++	HMOS_MEMCG_VAL("app_score", 0),
++	HMOS_MEMCG_VAL("ub_ufs2zram_ratio", 4),
++	HMOS_MEMCG_VAL("force_swapin", 5),
++	HMOS_MEMCG_VAL("force_swapout", 6),
++	HMOS_MEMCG_VAL("force_shrink_all", 7),
++	HMOS_MEMCG_VAL("force_shrink_anon", 8),
++	HMOS_MEMCG_VAL("force_shrink_purgeable_bysize", 9),
++	HMOS_MEMCG_VAL("force_soft_limit_reclaim", 10),
++	HMOS_MEMCG_VAL("gpu_reclaimed", 11),
++	HMOS_MEMCG_VAL("soft_limit_param", 12),
++	HMOS_MEMCG_VAL("swap_full_ratio", 13),
++	HMOS_MEMCG_VAL("zram_wm_ratio", 14),
++	HMOS_MEMCG_VAL("zswapd_memcgs_param", 15),
++	HMOS_MEMCG_VAL("avail_buffers", 16),
++	HMOS_MEMCG_VAL("zswapd_pressure", 17),
++	HMOS_MEMCG_VAL("zswapd_presure_show", 18),
++	HMOS_MEMCG_VAL("psi_health_info", 19),
++	HMOS_MEMCG_VAL("eswap_info", 20),
++	HMOS_MEMCG_VAL("space_info", 21),
++	HMOS_MEMCG_VAL("total_info_per_app", 22),
++	HMOS_MEMCG_VAL("zswapd_max_reclaim_size", 23),
++	{ .name = "zswapd_single_memcg_param", .seq_show = hmos_memcg_info_show,
++	  .write = hmos_memcg_val_write, .private = 1 },
++	{ }	/* terminate */
++};
++
++static int __init hmos_memcg_init(void)
++{
++	if (mem_cgroup_disabled())
++		return 0;
++	return cgroup_add_legacy_cftypes(&memory_cgrp_subsys, hmos_memcg_files);
++}
++late_initcall(hmos_memcg_init);
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index 4256838d4..a125f8019 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -129,6 +129,18 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
+ }
+ 
+ #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
++#ifdef CONFIG_OHOS_BRINGUP_PERMISSIVE
++/* hmos.permissive=1: keep SELinux permissive while the HarmonyOS userspace is
++ * brought up on hardware its policy does not describe. */
++static bool hmos_force_permissive;
++static int __init hmos_permissive_setup(char *str)
++{
++	hmos_force_permissive = (str && *str == '1');
++	return 1;
++}
++__setup("hmos.permissive=", hmos_permissive_setup);
++#endif
++
+ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
+ 				 size_t count, loff_t *ppos)
+ 
+@@ -154,6 +166,13 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
+ 		goto out;
+ 
+ 	new_value = !!scan_value;
++#ifdef CONFIG_OHOS_BRINGUP_PERMISSIVE
++	if (hmos_force_permissive && new_value) {
++		pr_warn("hmos: ignoring setenforce 1 from %s (hmos.permissive=1)\n",
++			current->comm);
++		new_value = 0;
++	}
++#endif
+ 
+ 	old_value = enforcing_enabled();
+ 	if (new_value != old_value) {
+-- 
+2.56.1
+

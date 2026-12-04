@@ -1,0 +1,34 @@
+{
+  "name": "Trim Huawei apps (4 GB RAM)",
+  "default": true,
+  "description": "Removes preinstalled Huawei apps and background services that this port cannot use (no HMS account services, no Kirin AI hardware) and that together take several hundred MB of RAM on a 4 GB phone: AppGallery, search, ads, AI data/dispatch, PAF, Intelligent, Health, Wallet, MeeTime, Music, Browser, Email, Notepad, Petal Maps/Games. Kept on purpose: the keyboard (CeliaKeyboard), the PIN screen (AuthWidget), HuaweiID and the location dialog, which system UI may call. The removed files are saved in removed/.",
+  "system_remove": [
+    "system/app/Ads",
+    "system/app/AiDataService",
+    "system/app/AiDispatchService",
+    "system/app/AppEmail",
+    "system/app/AppGallery",
+    "system/app/AppNotepad",
+    "system/app/Browser",
+    "system/app/FusionSearchService",
+    "system/app/HiSearch",
+    "system/app/Health",
+    "system/app/HealthCore",
+    "system/app/HealthFramework",
+    "system/app/Intelligent",
+    "system/app/LocationEnhanceService",
+    "system/app/MeeTimeService",
+    "system/app/Music",
+    "system/app/MusicService",
+    "system/app/PAFService",
+    "system/app/PetalLiteGames",
+    "system/app/Wallet",
+    "system/app/WalletKitHsp",
+    "system/app/WalletService"
+  ],
+  "sys_prod_remove": [
+    "app/MeeTime",
+    "app/PetalMaps"
+  ],
+  "requires": []
+}

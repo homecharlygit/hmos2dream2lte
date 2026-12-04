@@ -1,6 +1,6 @@
 {
   "name": "Remove the setup wizard (skip first-boot setup)",
-  "default": false,
+  "default": true,
   "description": "Removes HwStartupGuide from system.img (the original files are saved next to the output in removed/) and marks the first-boot setup as done in the settings database. Use it while WiFi does not work: the wizard cannot be completed without a WiFi connection.",
   "system_remove": [
     "system/app/HwStartupGuide",

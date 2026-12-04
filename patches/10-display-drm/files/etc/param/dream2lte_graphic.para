@@ -1,0 +1,2 @@
+# Galaxy S8+ (dream2lte): Mesa panfrost OpenGL ES path, no Vulkan driver
+persist.sys.graphic.GpuApitype=0

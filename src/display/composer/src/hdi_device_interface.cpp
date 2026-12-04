@@ -16,7 +16,7 @@
 #include "hdi_device_interface.h"
 #include <vector>
 #include "display_log.h"
-#include "decon_display.h"
+#include "drm_device.h"
 
 namespace OHOS {
 namespace HDI {
@@ -25,12 +25,13 @@ std::vector<std::shared_ptr<HdiDeviceInterface>> HdiDeviceInterface::DiscoveryDe
 {
     DISPLAY_LOGD();
     std::vector<std::shared_ptr<HdiDeviceInterface>> devices;
-    std::shared_ptr<HdiDeviceInterface> device = DeconDevice::Create();
+    /* dream2lte mainline: exynos-drm (DECON-F) on /dev/dri/card0 */
+    std::shared_ptr<HdiDeviceInterface> device = DrmDevice::Create();
     if (device->Init() == DISPLAY_SUCCESS) {
-        DISPLAY_LOGD("DECON device init success");
+        DISPLAY_LOGD("DRM device init success");
         devices.push_back(std::move(device));
     } else {
-        DISPLAY_LOGE("DECON device init failed");
+        DISPLAY_LOGE("DRM device init failed");
     }
     return devices;
 }

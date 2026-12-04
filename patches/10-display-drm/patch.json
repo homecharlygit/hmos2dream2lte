@@ -1,0 +1,53 @@
+{
+  "name": "Display: DRM/KMS composer (exynos DECON) + dma-heap buffer allocator",
+  "default": true,
+  "description": "Replaces Huawei's Kirin display HALs with a DRM/KMS composer on exynos-drm (/dev/dri/card0, one DECON plane, every layer client-composed) and a buffer allocator that takes the render_service framebuffer target from exynos-drm dumb buffers (physically contiguous CMA: the Exynos 8895 DECON has no IOMMU) and every other buffer from the dma-buf system heap (panfrost maps it through the Mali MMU). Build the two libraries with build/build_display.sh (or build/build_ohos.sh). It also sets persist.sys.graphic.GpuApitype to 0 (OpenGL ES): the OTA default 1 (Vulkan) makes render_service call a null Vulkan function pointer at its first frame and crash-loop, there is no Vulkan driver for the Mali-G71 here.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libdisplay_composer_vdi_impl.z.so",
+      "dst": "lib64/libdisplay_composer_vdi_impl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libdisplay_buffer_vdi_impl.z.so",
+      "dst": "lib64/libdisplay_buffer_vdi_impl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/param/dream2lte_graphic.para",
+      "dst": "etc/param/dream2lte_graphic.para",
+      "mode": "0644"
+    }
+  ],
+  "ueventd": [
+    "/dev/kmsg 0666 0 0",
+    "/dev/dri/card0 0666 0 1003",
+    "/dev/dri/renderD128 0666 0 1003",
+    "/dev/dma_heap/system 0666 0 1003"
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "setparam persist.sys.graphic.GpuApitype 0"
+        ]
+      },
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "mkdir /data/local/tmp 0777 root root",
+          "chmod 0777 /data/local/tmp",
+          "chmod 0666 /dev/kmsg",
+          "chmod 0666 /dev/dri/card0",
+          "chmod 0666 /dev/dri/renderD128",
+          "chmod 0666 /dev/dma_heap/system",
+          "chmod 0666 /dev/ashmem",
+          "chown system system /sys/class/backlight/panel/brightness",
+          "chmod 0666 /sys/class/backlight/panel/brightness"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

@@ -1,14 +1,21 @@
 /*
- * Display buffer VDI for HarmonyOS on the Galaxy S9+ (star2lte, Exynos 9810).
+ * Display buffer VDI for HarmonyOS on the Galaxy S8+ (dream2lte, Exynos 8895, mainline Linux).
  *
- * Allocates graphics buffers from the Samsung ION system heap (/dev/ion, legacy handle ABI) and hands them out as
- * dma-buf fds inside a BufferHandle. The composer scans the same fds out through the DECON window-config ioctl.
- * Based on the hmos2sweet DRM dumb-buffer allocator.
+ * Two kinds of memory:
+ *  - the framebuffer target of render_service (HBM_USE_MEM_FB): the only buffer the composer scans out. The
+ *    Exynos 8895 DECON has no IOMMU, so it must be physically contiguous: a DRM dumb buffer of exynos-drm
+ *    (/dev/dri/card0, from the 256 MB CMA pool), exported as a dma-buf;
+ *  - everything else (app windows, textures, video): the dma-buf system heap (/dev/dma_heap/system). panfrost
+ *    reaches it through the Mali MMU, and keeping it out of CMA leaves the pool for scanout.
+ * Based on the hmos2star2lte allocator (itself based on the hmos2sweet DRM dumb-buffer allocator).
  *
  * Interface: OpenHarmony 5.0.x IDisplayBufferVdi.  License: Apache-2.0
  */
-#define SWEET_LOG_TAG "SweetGralloc"
+#define SWEET_LOG_TAG "D2lGralloc"
 #include <cerrno>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -84,49 +91,111 @@ bool GetFormatInfo(uint32_t format, FormatInfo &fi)
     }
 }
 
-/* legacy (handle based) ION ABI of the Samsung 4.9 kernel */
-struct IonAlloc { size_t len; size_t align; unsigned int heapMask; unsigned int flags; int handle; };
-struct IonFdData { int handle; int fd; };
-struct IonHandleData { int handle; };
-constexpr unsigned long ION_ALLOC_ = _IOWR('I', 0, IonAlloc);
-constexpr unsigned long ION_FREE_ = _IOWR('I', 1, IonHandleData);
-constexpr unsigned long ION_SHARE_ = _IOWR('I', 4, IonFdData);
-constexpr unsigned int ION_HEAP_SYSTEM_MASK = 1u << 0;
+/* dma-buf heaps (<linux/dma-heap.h>, spelled out: the OHOS sysroot may not have the header) */
+struct DmaHeapAllocationData { uint64_t len; uint32_t fd; uint32_t fdFlags; uint64_t heapFlags; };
+constexpr unsigned long DMA_HEAP_IOCTL_ALLOC_ = _IOWR('H', 0x0, DmaHeapAllocationData);
 
-int IonFd()
+/* DRM dumb buffers + PRIME (<drm/drm.h>, <drm/drm_mode.h>) */
+struct DrmModeCreateDumb { uint32_t height; uint32_t width; uint32_t bpp; uint32_t flags;
+                           uint32_t handle; uint32_t pitch; uint64_t size; };
+struct DrmModeDestroyDumb { uint32_t handle; };
+struct DrmPrimeHandle { uint32_t handle; uint32_t flags; int32_t fd; };
+constexpr unsigned long DRM_IOCTL_MODE_CREATE_DUMB_ = _IOWR('d', 0xB2, DrmModeCreateDumb);
+constexpr unsigned long DRM_IOCTL_MODE_DESTROY_DUMB_ = _IOWR('d', 0xB4, DrmModeDestroyDumb);
+constexpr unsigned long DRM_IOCTL_PRIME_HANDLE_TO_FD_ = _IOWR('d', 0x2d, DrmPrimeHandle);
+constexpr unsigned long DRM_IOCTL_DROP_MASTER_ = _IO('d', 0x1f);
+
+/* bring-up trace to /dev/kmsg (hilog drops this host's lines): the CACHE log keeps it */
+void KTrace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void KTrace(const char *fmt, ...)
+{
+    static int kfd = -2;
+    if (kfd == -2) {
+        kfd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+    }
+    if (kfd < 0) {
+        return;
+    }
+    char msg[256];
+    int n = snprintf(msg, sizeof(msg), "<6>gralloc: ");
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg + n, sizeof(msg) - n, fmt, ap);
+    va_end(ap);
+    (void)write(kfd, msg, strnlen(msg, sizeof(msg)));
+}
+
+/* panel size (exynos-drm mode): buffers at least this big are full-screen candidates for scanout */
+constexpr uint32_t PANEL_W = 1440;
+constexpr uint32_t PANEL_H = 2960;
+
+int HeapFd()
 {
     static int fd = -1;
     static std::once_flag once;
     std::call_once(once, [] {
-        fd = open("/dev/ion", O_RDWR | O_CLOEXEC);
+        fd = open("/dev/dma_heap/system", O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
-            SLOGE("open /dev/ion failed: %{public}d", errno);
+            SLOGE("open /dev/dma_heap/system failed: %{public}d", errno);
         }
     });
     return fd;
 }
 
-/* returns a dma-buf fd of at least len bytes, -1 on failure */
-int IonAllocFd(size_t len)
+/* dma-buf of at least len bytes from the system heap, -1 on failure */
+int HeapAllocFd(size_t len)
 {
-    int ion = IonFd();
-    if (ion < 0) {
+    int heap = HeapFd();
+    if (heap < 0) {
         return -1;
     }
-    IonAlloc a = {len, 4096, ION_HEAP_SYSTEM_MASK, 0, 0};
-    if (ioctl(ion, ION_ALLOC_, &a) != 0) {
-        SLOGE("ION_IOC_ALLOC %{public}zu failed: %{public}d", len, errno);
+    DmaHeapAllocationData a = {len, 0, O_RDWR | O_CLOEXEC, 0};
+    if (ioctl(heap, DMA_HEAP_IOCTL_ALLOC_, &a) != 0) {
+        SLOGE("DMA_HEAP_IOCTL_ALLOC %{public}zu failed: %{public}d", len, errno);
         return -1;
     }
-    IonFdData sh = {a.handle, -1};
-    int ret = ioctl(ion, ION_SHARE_, &sh);
-    IonHandleData fh = {a.handle};
-    ioctl(ion, ION_FREE_, &fh); /* the dma-buf keeps the buffer alive */
-    if (ret != 0 || sh.fd < 0) {
-        SLOGE("ION_IOC_SHARE failed: %{public}d", errno);
+    return static_cast<int>(a.fd);
+}
+
+int CardFd()
+{
+    static int fd = -1;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+        if (fd < 0) {
+            SLOGE("open /dev/dri/card0 failed: %{public}d", errno);
+            return;
+        }
+        /* the first opener of a card becomes DRM master: never keep it, composer_host needs it */
+        ioctl(fd, DRM_IOCTL_DROP_MASTER_, 0);
+    });
+    return fd;
+}
+
+/* contiguous scanout buffer: an exynos-drm dumb buffer as a dma-buf. Returns the fd; pitch and size out. */
+int ScanoutAllocFd(uint32_t width, uint32_t height, uint32_t bpp, uint32_t *pitch, size_t *size)
+{
+    int card = CardFd();
+    if (card < 0) {
         return -1;
     }
-    return sh.fd;
+    DrmModeCreateDumb cd = {height, width, bpp, 0, 0, 0, 0};
+    if (ioctl(card, DRM_IOCTL_MODE_CREATE_DUMB_, &cd) != 0) {
+        SLOGE("CREATE_DUMB %{public}ux%{public}u failed: %{public}d (CMA exhausted?)", width, height, errno);
+        return -1;
+    }
+    DrmPrimeHandle ph = {cd.handle, static_cast<uint32_t>(O_CLOEXEC | O_RDWR), -1};
+    int ret = ioctl(card, DRM_IOCTL_PRIME_HANDLE_TO_FD_, &ph);
+    DrmModeDestroyDumb dd = {cd.handle};
+    ioctl(card, DRM_IOCTL_MODE_DESTROY_DUMB_, &dd); /* the dma-buf keeps the buffer alive */
+    if (ret != 0 || ph.fd < 0) {
+        SLOGE("PRIME_HANDLE_TO_FD failed: %{public}d", errno);
+        return -1;
+    }
+    *pitch = cd.pitch;
+    *size = static_cast<size_t>(cd.size);
+    return ph.fd;
 }
 
 struct MetaKey {
@@ -135,7 +204,7 @@ struct MetaKey {
     bool operator<(const MetaKey &o) const { return dev != o.dev ? dev < o.dev : ino < o.ino; }
 };
 
-class SweetBufferVdi : public IDisplayBufferVdi {
+class D2lBufferVdi : public IDisplayBufferVdi {
 public:
     int32_t AllocMem(const AllocInfo &info, BufferHandle *&handle) const override
     {
@@ -144,12 +213,30 @@ public:
             SLOGE("unsupported alloc %{public}ux%{public}u fmt %{public}u", info.width, info.height, info.format);
             return DISPLAY_NOT_SUPPORT_;
         }
-        /* width aligned to 64 px, height covers all planes; the DPU reads the dma-buf through its own IOMMU */
+        /* width aligned to 64 px (fine for panfrost and the DECON), height covers all planes */
         uint32_t alignedW = (info.width + 63) & ~63u;
         uint32_t allocH = (info.height * fi.heightNum + fi.heightDen - 1) / fi.heightDen;
         uint32_t pitch = alignedW * fi.bitsPerPixel / 8;
         size_t size = (static_cast<size_t>(pitch) * allocH + 4095) & ~static_cast<size_t>(4095);
-        int dmaFd = IonAllocFd(size);
+        int dmaFd = -1;
+        /* only the composer target is scanned out (one DECON plane, everything client-composed) */
+        /* render_service's client target is not always flagged MEM_FB: it carries HW_COMPOSER and is full screen.
+         * exynos-drm refuses non-contiguous memory for a framebuffer (AddFB2 -> EINVAL), so those go to CMA;
+         * smaller composer candidates stay on the heap (everything is client-composed, CMA is only 256 MB). */
+        bool fullScreen = info.width >= PANEL_W && info.height >= PANEL_H;
+        bool scanout = fi.bitsPerPixel == 32 && fi.heightNum == fi.heightDen &&
+            ((info.usage & HBM_USE_MEM_FB) != 0 || ((info.usage & HBM_USE_HW_COMPOSER) != 0 && fullScreen));
+        if (scanout) {
+            dmaFd = ScanoutAllocFd(alignedW, info.height, 32, &pitch, &size);
+            if (dmaFd < 0) {
+                SLOGE("no contiguous scanout buffer: the composer cannot show this one");
+                KTrace("CMA scanout alloc %ux%u failed, heap fallback (will not display)", info.width, info.height);
+                scanout = false;
+            }
+        }
+        if (dmaFd < 0) {
+            dmaFd = HeapAllocFd(size);
+        }
         if (dmaFd < 0) {
             return DISPLAY_NOMEM_;
         }
@@ -170,8 +257,15 @@ public:
         bh->reserveFds = 0;
         bh->reserveInts = 0;
         handle = bh;
-        SLOGI("alloc %{public}ux%{public}u fmt %{public}u -> fd %{public}d stride %{public}u size %{public}llu",
-            info.width, info.height, info.format, dmaFd, pitch, (unsigned long long)size);
+        static int traced;
+        if (scanout || traced < 40) {
+            traced++;
+            KTrace("alloc %ux%u fmt %u usage 0x%llx -> %s fd %d stride %u size %zu", info.width, info.height,
+                info.format, (unsigned long long)info.usage, scanout ? "cma" : "heap", dmaFd, pitch, size);
+        }
+        SLOGI("alloc %{public}ux%{public}u fmt %{public}u usage 0x%{public}llx -> %{public}s fd %{public}d "
+            "stride %{public}u size %{public}llu", info.width, info.height, info.format,
+            (unsigned long long)info.usage, scanout ? "cma" : "heap", dmaFd, pitch, (unsigned long long)size);
         return DISPLAY_SUCCESS_;
     }
 
@@ -328,8 +422,8 @@ private:
 
 extern "C" IDisplayBufferVdi *CreateDisplayBufferVdi()
 {
-    SLOGI("sweet display buffer VDI (ION dma-buf)");
-    return new SweetBufferVdi();
+    SLOGI("dream2lte display buffer VDI (dma-heap, exynos-drm CMA for scanout)");
+    return new D2lBufferVdi();
 }
 
 extern "C" void DestroyDisplayBufferVdi(IDisplayBufferVdi *vdi)

@@ -50,7 +50,14 @@ HdiDrmComposition::HdiDrmComposition(const std::shared_ptr<DrmConnector> &connec
 
 
 std::atomic<bool> g_hmosDisplayOff{false};
+
+/* zpos only where the plane has a writable one (GetPropZposId() == 0 otherwise) */
+static int HmosAddZpos(drmModeAtomicReqPtr req, uint32_t planeId, uint32_t propId, uint64_t value)
+{
+    return propId == 0 ? 0 : drmModeAtomicAddProperty(req, planeId, propId, value);
+}
 std::atomic<int> g_hmosVirtualMode{0};
+std::atomic<uint32_t> g_hmosPanelHz{60};
 
 /* bootevent.boot.completed is set by init internally (no kmsg line), so ask
  * the parameter service directly; checked at most once per second */
@@ -456,7 +463,7 @@ int32_t HdiDrmComposition::ApplyPlane(HdiDrmLayer &layer,
      * layer z-order from render_service is outside the SDE zpos range and
      * makes the whole commit fail with EINVAL. */
     uint64_t zpos = mCompLayers.size() == 1 ? 0 : static_cast<uint64_t>(layer.GetZorder()) & 0xf;
-    ret = drmModeAtomicAddProperty(pset, drmPlane.GetId(), drmPlane.GetPropZposId(), zpos);
+    ret = HmosAddZpos(pset, drmPlane.GetId(), drmPlane.GetPropZposId(), zpos);
     DISPLAY_LOGD("set the fb planeid %{public}d, GetPropZposId %{public}d, zpos %{public}d",
         drmPlane.GetId(), drmPlane.GetPropZposId(), layer.GetZorder());
     DISPLAY_CHK_RETURN((ret < 0), DISPLAY_FAILURE, DISPLAY_LOGE("set the zpos fialed errno : %{public}d", errno));
@@ -592,7 +599,7 @@ void HdiDrmComposition::DiagnoseCommit(uint32_t fbId, int w, int h)
         drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_yId(), 0);
         drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_wId(), w);
         drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_hId(), h);
-        if (step >= 1) drmModeAtomicAddProperty(r, pid, plane->GetPropZposId(), 0);
+        if (step >= 1) HmosAddZpos(r, pid, plane->GetPropZposId(), 0);
         uint64_t outFence = -1;
         if (step >= 2) drmModeAtomicAddProperty(r, mCrtc->GetId(), mCrtc->GetOutFencePropId(), (uint64_t)&outFence);
         if (step >= 3) drmModeAtomicAddProperty(r, mConnector->GetId(), mConnector->GetPropCrtcId(), mCrtc->GetId());
@@ -672,7 +679,7 @@ bool HdiDrmComposition::AddOverlayPlane(drmModeAtomicReqPtr pset, uint32_t fb, i
     drmModeAtomicAddProperty(pset, pid, plane->GetPropCrtc_yId(), 0);
     drmModeAtomicAddProperty(pset, pid, plane->GetPropCrtc_wId(), w);
     drmModeAtomicAddProperty(pset, pid, plane->GetPropCrtc_hId(), h);
-    drmModeAtomicAddProperty(pset, pid, plane->GetPropZposId(), 1);
+    HmosAddZpos(pset, pid, plane->GetPropZposId(), 1);
     if (blendProp != 0) {
         drmModeAtomicAddProperty(pset, pid, blendProp, blendVal);
     }
@@ -689,7 +696,7 @@ void HdiDrmComposition::BlankScreen()
     int fd = mDrmDevice->GetDrmFd();
     static uint32_t blackFb = 0;
     static int bw = 0, bh = 0;
-    int w = 1080, h = 2400;
+    int w = 1440, h = 2960; /* dream2lte panel; replaced by the client buffer size below */
     if (!mCompLayers.empty() && mCompLayers[0]->GetCurrentBuffer() != nullptr) {
         w = mCompLayers[0]->GetCurrentBuffer()->GetWight();
         h = mCompLayers[0]->GetCurrentBuffer()->GetHeight();
@@ -755,7 +762,7 @@ void HdiDrmComposition::BlankScreen()
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_yId(), 0);
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_wId(), w);
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_hId(), h);
-    drmModeAtomicAddProperty(r, pid, plane->GetPropZposId(), 0);
+    HmosAddZpos(r, pid, plane->GetPropZposId(), 0);
     int ret = drmModeAtomicCommit(fd, r, DRM_MODE_ATOMIC_ALLOW_MODESET, nullptr);
     if (ret != 0 && errno == EBUSY) {
         usleep(17000);
@@ -807,7 +814,7 @@ int32_t HdiDrmComposition::CommitMinimal(uint64_t *outFence)
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_yId(), 0);
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_wId(), w);
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtc_hId(), h);
-    drmModeAtomicAddProperty(r, pid, plane->GetPropZposId(), 0);
+    HmosAddZpos(r, pid, plane->GetPropZposId(), 0);
     int fence = layer->GetAcquireFenceFd();
     if (g_overrideFb == 0 && fence >= 0 && plane->GetPropFenceInId() != 0) {
         drmModeAtomicAddProperty(r, pid, plane->GetPropFenceInId(), fence);

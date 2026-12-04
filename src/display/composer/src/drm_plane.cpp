@@ -182,9 +182,14 @@ int32_t DrmPlane::Init(DrmDevice &drmDevice)
     DISPLAY_CHK_RETURN((ret != DISPLAY_SUCCESS), DISPLAY_FAILURE, DISPLAY_LOGE("cat not get pane crtc prop id"));
     mPropCrtcId = prop.propId;
 
+    /* zpos is optional, and an immutable zpos (exynos8895 DECON: a single primary plane) must not be written:
+     * the atomic commit would fail with EINVAL. 0 = do not set it. */
+    prop = DrmProperty();
     ret = drmDevice.GetPlaneProperty(*this, PROP_ZPOS_ID, prop);
-    DISPLAY_CHK_RETURN((ret != DISPLAY_SUCCESS), DISPLAY_FAILURE, DISPLAY_LOGE("cat not get pane crtc prop id"));
-    mPropZposId = prop.propId;
+    mPropZposId = (ret == DISPLAY_SUCCESS && !(prop.flags & DRM_MODE_PROP_IMMUTABLE)) ? prop.propId : 0;
+    if (mPropZposId == 0) {
+        DISPLAY_LOGI("plane %{public}u: zpos missing or immutable, not set", GetId());
+    }
 
     ret = drmDevice.GetPlaneProperty(*this, PROP_TYPE, prop);
     DISPLAY_CHK_RETURN((ret != DISPLAY_SUCCESS), DISPLAY_FAILURE, DISPLAY_LOGE("cat not get pane crtc prop id"));

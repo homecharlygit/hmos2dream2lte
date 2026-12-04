@@ -214,7 +214,10 @@ int32_t HdiLayer::SetLayerBuffer(const BufferHandle *buffer, int32_t fence)
     DISPLAY_CHK_RETURN((buffer == nullptr), DISPLAY_NULL_PTR, DISPLAY_LOGE("buffer is nullptr"));
     std::unique_ptr<HdiLayerBuffer> layerbuffer = std::make_unique<HdiLayerBuffer>(*buffer);
     mHdiBuffer = std::move(layerbuffer);
-    mAcquireFence = dup(fence);
+    /* the (non-community) composer service moves the acquire fence to us (fdParcel.Move() in
+     * display_cmd_responser.h): take it over. A dup() here leaked the original, one fd per
+     * frame, until composer_host ran out of fds after a few minutes. */
+    mAcquireFence = fence;
     if (access("/data/hdi_dump_layer", F_OK) != -1) {
         if (DumpLayerBuffer(const_cast<BufferHandle *>(buffer)) != DISPLAY_SUCCESS) {
             DISPLAY_LOGE("dump layer buffer failed");

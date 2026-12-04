@@ -15,6 +15,7 @@
 
 #include <cstdarg>
 #include "drm_display.h"
+#include <vector>
 #include <string>
 #include <cerrno>
 #include <memory>
@@ -60,6 +61,7 @@ static void HmosKlog(const char *fmt, ...)
 }
 static uint32_t g_hmosSavedLevel = 0;
 extern std::atomic<int> g_hmosVirtualMode;
+extern std::atomic<uint32_t> g_hmosPanelHz;
 }
 }
 
@@ -126,15 +128,25 @@ int32_t DrmDisplay::GetDisplaySupportedModes(uint32_t *num, DisplayModeInfo *mod
 {
     uint32_t n = 0;
     mConnector->GetDisplaySupportedModes(&n, nullptr);
+    /* the real modes, also when the caller only asks for the count: the virtual mode exists only for a
+     * single 120 Hz mode (sweet). dream2lte's panel has one 60 Hz mode and gets no virtual one. */
+    std::vector<DisplayModeInfo> real(n);
+    if (n > 0) {
+        mConnector->GetDisplaySupportedModes(&n, real.data());
+        g_hmosPanelHz.store(real[0].freshRate > 0 ? static_cast<uint32_t>(real[0].freshRate) : 60);
+    }
+    bool addVirtual60 = (n == 1 && real[0].freshRate == 120);
     if (modes != nullptr) {
-        mConnector->GetDisplaySupportedModes(&n, modes);
-        if (n == 1 && modes[0].freshRate == 120) {
-            modes[1] = modes[0];
+        for (uint32_t i = 0; i < n; i++) {
+            modes[i] = real[i];
+        }
+        if (addVirtual60) {
+            modes[1] = real[0];
             modes[1].id = 1;
             modes[1].freshRate = 60;
         }
     }
-    *num = (n == 1) ? 2 : n;
+    *num = addVirtual60 ? 2 : n;
     return DISPLAY_SUCCESS;
 }
 

@@ -22,8 +22,7 @@
 namespace OHOS {
 namespace HDI {
 namespace DISPLAY {
-/* decon_display.cpp: trace to /data/vendor/display/decon-hdi.log (declared here: including
- * decon_display.h would make the versioned DispPowerStatus enums of the VDI headers ambiguous) */
+/* hdi_trace.cpp: bring-up trace of every HDI call to /dev/kmsg */
 void DeconTrace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 } // namespace DISPLAY
 } // namespace HDI

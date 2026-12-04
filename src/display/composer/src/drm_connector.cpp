@@ -128,7 +128,8 @@ int32_t DrmConnector::SetBrightness(uint32_t level)
     char buffer[16];
 
     if (brFd < 0) {
-        const char *dirs[] = {"/sys/class/backlight/panel0-backlight", "/sys/class/backlight/backlight"};
+        const char *dirs[] = {"/sys/class/backlight/panel", "/sys/class/backlight/panel0-backlight",
+            "/sys/class/backlight/backlight"};
         for (const char *d : dirs) {
             char path[96];
             snprintf(path, sizeof(path), "%s/brightness", d);

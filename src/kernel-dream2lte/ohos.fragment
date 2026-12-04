@@ -187,3 +187,6 @@ CONFIG_UPROBES=y
 # zram swap (hmos.zram in /hmos.conf): LZ4 is much faster than lzo-rle on the A53/M2 cores
 CONFIG_ZRAM_BACKEND_LZ4=y
 CONFIG_ZRAM_DEF_COMP_LZ4=y
+# vibrator: MAX77865 haptic as /sys/class/leds/vibrator (transient trigger), what the vibrator HDI drives
+CONFIG_LEDS_MAX77865_HAPTIC=y
+CONFIG_LEDS_TRIGGER_TRANSIENT=y

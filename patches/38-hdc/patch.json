@@ -1,0 +1,17 @@
+{
+  "name": "hdc over USB (configfs gadget on the DWC3)",
+  "default": true,
+  "description": "system/etc/init.usb.cfg imports /vendor/etc/init.${ohos.boot.hardware}.usb.cfg, which on this phone (hardware=samsungexynos8895) did not exist, so the Kirin gadget setup never ran: no /config/usb_gadget/g1, no FunctionFS for hdcd and no sys.usb.controller. This file creates the gadget, mounts FunctionFS at /dev/usb-ffs/hdc, names the mainline DWC3 (10c00000.usb) as the controller and turns hdc on (persist.sys.usb.config=hdc). The OTA's init.usb.configfs.cfg then binds ffs.hdc to the controller when hdcd is ready. hdc stays in secure mode: the first connection from a PC asks for authorization on the phone. HarmonyOS 5's hdcd also exits (\"non developer mode, hdcd does not start\") unless const.security.developermode.state is true; Huawei bootloaders report it, this phone's does not, so it is set here (vendor param file, and setparam at pre-init as a fallback).",
+  "vendor_files": [
+    {
+      "src": "files/etc/init.samsungexynos8895.usb.cfg",
+      "dst": "etc/init.samsungexynos8895.usb.cfg",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/param/dream2lte_hdc.para",
+      "dst": "etc/param/dream2lte_hdc.para",
+      "mode": "0644"
+    }
+  ]
+}

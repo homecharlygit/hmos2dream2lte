@@ -24,6 +24,9 @@ driver. Keep TWRP and a backup of your stock firmware.
 | Bluetooth (BCM4361, hci_bcm) | ✅ Finds devices, uses the phone's own address from EFS |
 | Audio: loudspeaker, headphone jack | ✅ ABOX + CS47L93 + MAX98506, tinyalsa HAL, works after sleep |
 | Battery level (MAX77865 fuel gauge) | ✅ Real level and charging state |
+| Vibration (MAX77865 haptic) | ✅ `/sys/class/leds/vibrator` for the HarmonyOS vibrator HAL |
+| Status bar / live-view capsule | ✅ Laid out for a screen without a camera hole |
+| hdc (USB debugging) | ✅ `hdc shell`, `hdc file`, `uinput` from a PC; Developer Mode is on at every boot |
 | Always-on display | 🔧 Panel stays on with the AOD screen, but the clock does not update yet (HarmonyOS expects Huawei's sensorhub `/dev/aod`) |
 | Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
 | Cameras, sensors, fingerprint, NFC, GPS | ❌ No |

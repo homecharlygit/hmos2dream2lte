@@ -1,0 +1,4 @@
+# hdc (HarmonyOS device connector) access for the logged-in user, no root needed.
+# The dream2lte HarmonyOS port presents the Huawei HDC gadget: 12d1:5000 (12d1:107e/1101 in combined modes).
+# Install: sudo cp tools/51-hdc.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="usb", ATTR{idVendor}=="12d1", TAG+="uaccess"

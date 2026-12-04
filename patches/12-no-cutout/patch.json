@@ -1,0 +1,7 @@
+{
+  "name": "Display: no camera cutout",
+  "default": true,
+  "description": "The Pura 70 OTA describes the Pura 70's centred punch-hole camera (sys_prod etc/window/resources/display_manager_config.xml: cutoutArea and defaultDisplayCutoutPath). On the Galaxy S8+ the camera sits in the bezel, so SystemUI split the status bar and parked the live-view capsule around a hole that is not there. Both entries are emptied, which makes SystemUI use its layout for screens without a hole.",
+  "edits": ["sys_prod", "system"],
+  "hook": "hook.py"
+}

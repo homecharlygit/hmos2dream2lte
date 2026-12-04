@@ -227,8 +227,13 @@ class Build:
     def build_system(self):
         if self._system is None and self.dev.fs != "erofs":
             self.system_tree()                  # the OTA's EROFS system has to be converted anyway
+        if self._system is None and self._part_editors("system"):
+            self.system_tree()
         if self._system is None:
             return None
+        for p in self._part_editors("system"):
+            info("[%s] editing system" % p.id)
+            self._hook(p).edit_partition("system", self._system, Context(self, p))
         step("Building system.img")
         return self._build_tree(self._system, "system")
 

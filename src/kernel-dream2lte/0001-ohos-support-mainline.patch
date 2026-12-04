@@ -1,4 +1,4 @@
-From 8794ecd0aa414fae00b0ea6f50a799311d09ce1d Mon Sep 17 00:00:00 2001
+From 52167693189cb93b24869286f25b6619c4f79e39 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -23,7 +23,9 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- arch/arm64/boot/dts/exynos/exynos8895.dtsi    |   2 +
+ .../boot/dts/exynos/exynos8895-dream2lte.dts  |  16 +
+ .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
+ arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  11 +
  drivers/Kconfig                               |   4 +
  drivers/Makefile                              |   2 +
  drivers/accesstokenid/Kconfig                 |   5 +
@@ -37,6 +39,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/gpu/drm/drm_file.c                    |   8 +
  drivers/gpu/drm/exynos/exynos_drm_drv.c       |  25 ++
  drivers/input/touchscreen/stmfts.c            |  59 ++-
+ drivers/leds/Kconfig                          |   9 +
+ drivers/leds/Makefile                         |   1 +
+ drivers/leds/leds-max77865-haptic.c           | 191 ++++++++
  .../broadcom/brcm80211/brcmfmac/cfg80211.c    |  14 +-
  .../broadcom/brcm80211/brcmfmac/pcie.c        |  29 ++
  drivers/ohos/Kconfig                          |  80 ++++
@@ -61,11 +66,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 38 files changed, 1544 insertions(+), 6 deletions(-)
+ 43 files changed, 1777 insertions(+), 6 deletions(-)
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
  create mode 100644 drivers/accesstokenid/access_tokenid.h
+ create mode 100644 drivers/leds/leds-max77865-haptic.c
  create mode 100644 drivers/ohos/Kconfig
  create mode 100644 drivers/ohos/Makefile
  create mode 100644 drivers/ohos/ashmem.c
@@ -73,11 +79,76 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 fs/ohos_fs_emu.c
  create mode 100644 mm/ohos_memcg.c
 
+diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
+index a1fbe4ddd..b19dc206c 100644
+--- a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
++++ b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
+@@ -378,6 +378,15 @@ fuel-gauge@36 {
+ 		power-supplies = <&charger>;
+ 	};
+ 
++	haptic@66 {
++		compatible = "maxim,max77865-haptic";
++		reg = <0x66>;
++		/* 20.48 kHz: 128x the LRA's 160 Hz; 75% duty as Samsung's table */
++		pwms = <&pwm 1 48828 0>;
++		maxim,duty-ns = <36621>;
++		maxim,mconfig = <0x82>;
++	};
++
+ 	charger: charger@69 {
+ 		compatible = "maxim,max77865-charger";
+ 		reg = <0x69>;
+@@ -885,3 +894,10 @@ sd2_pwr: sd2-pwr-pins {
+ 		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
+ 	};
+ };
++
++&pwm {
++	samsung,pwm-outputs = <1>;
++	pinctrl-0 = <&pwm_tout1>;
++	pinctrl-names = "default";
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi b/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi
+index 65f25cf39..b45dc8b25 100644
+--- a/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi
+@@ -469,6 +469,13 @@ spi5_cs: spi5-cs-pins {
+ 		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+ 	};
+ 
++	pwm_tout1: pwm-tout1-pins {
++		samsung,pins = "gpd0-5";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
++		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
++	};
++
+ 	uart0_bus: uart0-bus-pins {
+ 		samsung,pins = "gpd0-7", "gpd0-6";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_3>;
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895.dtsi b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
-index cebac3e73..3f3ba7d19 100644
+index cebac3e73..7e8c6df01 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
-@@ -2038,6 +2038,8 @@ pd_abox: power-domain@16484000 {
+@@ -808,6 +808,15 @@ hsi2c_12: i2c@10000 {
+ 			};
+ 		};
+ 
++		pwm: pwm@104c0000 {
++			compatible = "samsung,exynos4210-pwm";
++			reg = <0x104c0000 0x1000>;
++			clocks = <&cmu_peric0 CLK_GOUT_PERIC0_PWM_I_PCLK_S0>;
++			clock-names = "timers";
++			#pwm-cells = <3>;
++			status = "disabled";
++		};
++
+ 		pinctrl_peric0: pinctrl@104d0000 {
+ 			compatible = "samsung,exynos8895-pinctrl";
+ 			reg = <0x104d0000 0x1000>;
+@@ -2038,6 +2047,8 @@ pd_abox: power-domain@16484000 {
  			reg = <0x16484000 0x20>;
  			#power-domain-cells = <0>;
  			label = "abox";
@@ -974,6 +1045,235 @@ index e98b4e106..9e45e56a1 100644
  }
  
  static const struct dev_pm_ops stmfts_pm_ops = {
+diff --git a/drivers/leds/Kconfig b/drivers/leds/Kconfig
+index d0d318223..3e8a10de4 100644
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -788,6 +788,15 @@ config LEDS_TLC591XX
+ 	  This option enables support for Texas Instruments TLC59108
+ 	  and TLC59116 LED controllers.
+ 
++config LEDS_MAX77865_HAPTIC
++	tristate "MAX77865 haptic motor as a vibrator LED"
++	depends on I2C && PWM && OF
++	select REGMAP_I2C
++	help
++	  Drives the haptic motor of the Maxim MAX77865 PMIC (Samsung
++	  Galaxy S8/S8+) as the "vibrator" LED, to be used with the
++	  transient trigger.
++
+ config LEDS_MAX77650
+ 	tristate "LED support for Maxim MAX77650 PMIC"
+ 	depends on LEDS_CLASS && MFD_MAX77650
+diff --git a/drivers/leds/Makefile b/drivers/leds/Makefile
+index a68244bd5..5018bdbe3 100644
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -63,6 +63,7 @@ obj-$(CONFIG_LEDS_LP8864)		+= leds-lp8864.o
+ obj-$(CONFIG_LEDS_LT3593)		+= leds-lt3593.o
+ obj-$(CONFIG_LEDS_LTC3220)		+= leds-ltc3220.o
+ obj-$(CONFIG_LEDS_MAX5970)		+= leds-max5970.o
++obj-$(CONFIG_LEDS_MAX77865_HAPTIC)	+= leds-max77865-haptic.o
+ obj-$(CONFIG_LEDS_MAX77650)		+= leds-max77650.o
+ obj-$(CONFIG_LEDS_MAX77705)		+= leds-max77705.o
+ obj-$(CONFIG_LEDS_MAX8997)		+= leds-max8997.o
+diff --git a/drivers/leds/leds-max77865-haptic.c b/drivers/leds/leds-max77865-haptic.c
+new file mode 100644
+index 000000000..371167a6d
+--- /dev/null
++++ b/drivers/leds/leds-max77865-haptic.c
+@@ -0,0 +1,191 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Haptic motor of the Maxim MAX77865 PMIC (Samsung Galaxy S8/S8+), exposed
++ * as the "vibrator" LED so that the transient trigger provides the usual
++ * activate/duration/state interface (/sys/class/leds/vibrator) that phone
++ * vibrator HALs drive.
++ *
++ * The motor (an LRA) is driven by an Exynos PWM output at 128x its resonant
++ * frequency; the PMIC divides it down and amplifies it while MCONFIG.MEN is
++ * set. The duty cycle sets the strength (50% = no drive).
++ */
++
++#include <linux/bits.h>
++#include <linux/i2c.h>
++#include <linux/leds.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/pwm.h>
++#include <linux/regmap.h>
++
++#define MAX77865_PMIC_REG_PMICID	0x00
++#define MAX77865_PMIC_REG_PMICREV	0x01
++#define MAX77865_PMIC_REG_MAINCTRL1	0x02
++#define MAX77865_MAINCTRL1_BIASEN	BIT(7)
++#define MAX77865_PMIC_REG_MCONFIG	0x10
++#define MAX77865_MCONFIG_MEN		BIT(6)
++
++struct max77865_haptic {
++	struct device *dev;
++	struct regmap *regmap;
++	struct pwm_device *pwm;
++	struct led_classdev led;
++	struct mutex lock;
++	u32 duty_ns;
++	bool on;
++};
++
++static const struct regmap_config max77865_haptic_regmap = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xff,
++};
++
++static int max77865_haptic_set(struct led_classdev *led,
++			       enum led_brightness value)
++{
++	struct max77865_haptic *h = container_of(led, struct max77865_haptic,
++						 led);
++	struct pwm_state state;
++	bool on = value != LED_OFF;
++	int ret;
++
++	guard(mutex)(&h->lock);
++
++	if (on == h->on)
++		return 0;
++
++	pwm_get_state(h->pwm, &state);
++
++	if (on) {
++		state.enabled = true;
++		state.duty_cycle = h->duty_ns;
++		ret = pwm_apply_might_sleep(h->pwm, &state);
++		if (ret)
++			return ret;
++		ret = regmap_update_bits(h->regmap, MAX77865_PMIC_REG_MCONFIG,
++					 MAX77865_MCONFIG_MEN,
++					 MAX77865_MCONFIG_MEN);
++		if (ret) {
++			state.enabled = false;
++			pwm_apply_might_sleep(h->pwm, &state);
++			return ret;
++		}
++	} else {
++		ret = regmap_update_bits(h->regmap, MAX77865_PMIC_REG_MCONFIG,
++					 MAX77865_MCONFIG_MEN, 0);
++		state.enabled = false;
++		pwm_apply_might_sleep(h->pwm, &state);
++		if (ret)
++			return ret;
++	}
++
++	h->on = on;
++	return 0;
++}
++
++static void max77865_haptic_off(void *data)
++{
++	struct max77865_haptic *h = data;
++
++	max77865_haptic_set(&h->led, LED_OFF);
++}
++
++static int max77865_haptic_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct max77865_haptic *h;
++	struct pwm_state state;
++	unsigned int id = 0, rev = 0;
++	u32 mconfig;
++	int ret;
++
++	h = devm_kzalloc(dev, sizeof(*h), GFP_KERNEL);
++	if (!h)
++		return -ENOMEM;
++	h->dev = dev;
++
++	ret = devm_mutex_init(dev, &h->lock);
++	if (ret)
++		return ret;
++
++	h->regmap = devm_regmap_init_i2c(client, &max77865_haptic_regmap);
++	if (IS_ERR(h->regmap))
++		return PTR_ERR(h->regmap);
++
++	ret = regmap_read(h->regmap, MAX77865_PMIC_REG_PMICID, &id);
++	if (!ret)
++		ret = regmap_read(h->regmap, MAX77865_PMIC_REG_PMICREV, &rev);
++	if (ret)
++		return dev_err_probe(dev, ret, "PMIC not responding\n");
++
++	h->pwm = devm_pwm_get(dev, NULL);
++	if (IS_ERR(h->pwm))
++		return dev_err_probe(dev, PTR_ERR(h->pwm), "no PWM\n");
++
++	pwm_init_state(h->pwm, &state);
++	if (!state.period)
++		return dev_err_probe(dev, -EINVAL, "PWM period not set\n");
++
++	/* Default to 75% duty (Samsung's strongest setting) */
++	h->duty_ns = state.period * 3 / 4;
++	of_property_read_u32(dev->of_node, "maxim,duty-ns", &h->duty_ns);
++	if (h->duty_ns > state.period)
++		h->duty_ns = state.period;
++
++	state.enabled = false;
++	state.duty_cycle = h->duty_ns;
++	ret = pwm_apply_might_sleep(h->pwm, &state);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to set up the PWM\n");
++
++	/* LRA mode, motor off, PWM divisor 128 (Samsung's "haptic,reg2") */
++	mconfig = 0x82;
++	of_property_read_u32(dev->of_node, "maxim,mconfig", &mconfig);
++	ret = regmap_write(h->regmap, MAX77865_PMIC_REG_MCONFIG,
++			   mconfig & ~MAX77865_MCONFIG_MEN);
++	if (!ret)
++		ret = regmap_update_bits(h->regmap, MAX77865_PMIC_REG_MAINCTRL1,
++					 MAX77865_MAINCTRL1_BIASEN,
++					 MAX77865_MAINCTRL1_BIASEN);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to configure the motor\n");
++
++	h->led.name = "vibrator";
++	h->led.max_brightness = 1;
++	h->led.brightness_set_blocking = max77865_haptic_set;
++	h->led.default_trigger = "transient";
++	h->led.flags = LED_CORE_SUSPENDRESUME;
++
++	ret = devm_add_action_or_reset(dev, max77865_haptic_off, h);
++	if (ret)
++		return ret;
++
++	ret = devm_led_classdev_register(dev, &h->led);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to register the LED\n");
++
++	dev_info(dev, "PMIC id %#x rev %#x, PWM period %llu ns duty %u ns\n",
++		 id, rev, state.period, h->duty_ns);
++	return 0;
++}
++
++static const struct of_device_id max77865_haptic_of_match[] = {
++	{ .compatible = "maxim,max77865-haptic" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, max77865_haptic_of_match);
++
++static struct i2c_driver max77865_haptic_driver = {
++	.driver = {
++		.name = "max77865-haptic",
++		.of_match_table = max77865_haptic_of_match,
++	},
++	.probe = max77865_haptic_probe,
++};
++module_i2c_driver(max77865_haptic_driver);
++
++MODULE_DESCRIPTION("MAX77865 haptic motor as a vibrator LED");
++MODULE_LICENSE("GPL");
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
 index 872c48806..42aff2726 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c

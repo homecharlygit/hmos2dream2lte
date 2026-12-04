@@ -14,6 +14,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | `uname` release 5.10.0 (`CONFIG_OHOS_UNAME_RELEASE`, `hmos.uname=`) | ✅ libuv in the apps uses io_uring on newer releases, which the app seccomp filter kills (SIGSYS) |
 | ACPM DVFS firmware (built in) | ✅ CPU and GPU DVFS, needed by panfrost |
 | touchscreen resume (stmfts) | ✅ sensing is switched back on after s2idle; with the input open the touch irq wakes the phone instead (double-tap-to-wake) |
+| vibrator (MAX77865 haptic) | ✅ new LED driver `leds-max77865-haptic` ("vibrator", transient trigger), PWM channel 1 at 20.48 kHz, 75% duty |
 | suspend (s2idle) | ✅ brcmfmac stays in D0, pd_abox stays powered, exynos-drm can keep the AOD frame on screen |
 | firmware loading | ✅ PID 1 keeps its root when it unshares fs state (7.3 reset it to nullfs: every firmware load failed) |
 | modules (`kernel-out/modules`) | ✅ WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
@@ -43,6 +44,8 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 30-modules-firmware | ✅ | modules + Samsung firmware from the phone's VENDOR dump, WiFi MAC from EFS |
 | 31-audio | ✅ | tinyalsa HAL for the dream2lte card: loudspeaker / headphones, 48 kHz, 2 periods of 1920 frames, no capture |
 | 35-bluetooth | ✅ | hci0 through an HCI user channel, bridged to H4; address from EFS |
+| 12-no-cutout | ✅ | removes the Pura 70 camera hole from display_manager_config.xml: status bar and capsule laid out for the S8+ |
+| 38-hdc | ✅ | configfs gadget on the DWC3 (10c00000.usb) for hdcd, Developer Mode set at boot (HarmonyOS's own switch reboots into the updater, which is TWRP here). PC side: the OpenHarmony SDK's `toolchains/hdc` plus `tools/51-hdc.rules` |
 | 60-debug-tools | ✅ | off by default |
 | 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |

@@ -1,0 +1,2 @@
+# Galaxy S8+ (dream2lte): no Huawei bootloader to report Developer Mode; hdcd refuses to start without it
+const.security.developermode.state=true

@@ -1,11 +1,12 @@
 /*
  * hmos-preinit: first process when booting the HarmonyOS 5.x userspace on a
- * phone that is not the Huawei original (sweet: Snapdragon, star2lte: Exynos).
+ * phone that is not the Huawei original (sweet: Snapdragon, dream2lte: Exynos 8895 on mainline Linux).
  *
  *  1. mounts proc/sysfs/devtmpfs temporarily
  *  2. two ways to find the HarmonyOS partitions:
  *     - hmos.imgpart=<PARTNAME> on the kernel command line ("loop" layout, no
- *       super partition, e.g. Galaxy S9+): mounts that ext4 partition read-only,
+ *       super partition, e.g. Galaxy S8+): mounts that ext4 partition (read-only, or
+ *       read-write with hmos.imghostrw=1 when it is also /data),
  *       attaches <hmos.imgdir>/<name>.img as a loop device for every HarmonyOS
  *       partition, detaches the mount (the loop devices keep the files open)
  *       and writes /etc/fstab.required with hmos.imgfs (default ext4)
@@ -341,6 +342,66 @@ static int find_part(const char *name, char *devpath, size_t len)
 	return -1;
 }
 
+/*
+ * The phone's own Bluetooth and WiFi addresses are in EFS (Samsung's factory data partition), which HarmonyOS
+ * never mounts: read them here (read-only, no journal replay) and let the logger publish them in init's /dev as
+ * /dev/hmos/bt_addr and /dev/hmos/wifi_mac (libbt_vendor and the WiFi setup read them there).
+ */
+static char efs_bt[32], efs_wifi[32];
+
+static void efs_read_one(const char *path, char *out, size_t len)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	ssize_t n = read(fd, out, len - 1);
+	close(fd);
+	out[n > 0 ? n : 0] = 0;
+	for (char *c = out; *c; c++)
+		if (*c == '\n' || *c == '\r' || *c == ' ') {
+			*c = 0;
+			break;
+		}
+}
+
+static void efs_read_ids(void)
+{
+	char dev[64];
+	if (find_part("EFS", dev, sizeof(dev)) < 0) {
+		klog("EFS partition not found: Bluetooth/WiFi keep their default addresses");
+		return;
+	}
+	mkdir("/hmosefs", 0700);
+	if (mount(dev, "/hmosefs", "ext4", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "noload") < 0) {
+		klog("mount EFS %s: %s", dev, strerror(errno));
+		return;
+	}
+	efs_read_one("/hmosefs/bluetooth/bt_addr", efs_bt, sizeof(efs_bt));
+	efs_read_one("/hmosefs/wifi/.mac.info", efs_wifi, sizeof(efs_wifi));
+	umount2("/hmosefs", MNT_DETACH);
+	rmdir("/hmosefs");
+	klog("EFS: Bluetooth address %s, WiFi address %s", efs_bt[0] ? "found" : "missing",
+	     efs_wifi[0] ? "found" : "missing");
+}
+
+/* in the logger, once init has its /dev: /dev/hmos/{bt_addr,wifi_mac} */
+static void efs_publish(void)
+{
+	mkdir("/hmosproc/1/root/dev/hmos", 0755);
+	const char *names[] = { "/hmosproc/1/root/dev/hmos/bt_addr", "/hmosproc/1/root/dev/hmos/wifi_mac" };
+	const char *vals[] = { efs_bt, efs_wifi };
+	for (int i = 0; i < 2; i++) {
+		if (!vals[i][0])
+			continue;
+		int fd = open(names[i], O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			if (write(fd, vals[i], strlen(vals[i])) < 0) {
+			}
+			close(fd);
+		}
+	}
+}
+
 /* value of "key=value" on the kernel command line, copied into out (NUL-terminated); 0 if missing */
 static int cmdline_get(const char *cmdline, const char *key, char *out, size_t len)
 {
@@ -412,7 +473,10 @@ static int loop_attach(const char *file, char *devout, size_t len)
 	return 0;
 }
 
-static int map_images(const char *imgpart, const char *imgdir, const char *hostfs)
+/* hostrw: the host is also HarmonyOS's /data (hmos.imghostrw=1). It must then be mounted read-write here: the
+ * loop devices keep this superblock alive, and the later /data mount of the same device reuses it, which the kernel
+ * refuses ("would change RO state") when it was read-only. No fsck can run on it after this point. */
+static int map_images(const char *imgpart, const char *imgdir, const char *hostfs, int hostrw)
 {
 	char dev[64];
 	int found = -1;
@@ -426,11 +490,12 @@ static int map_images(const char *imgpart, const char *imgdir, const char *hostf
 		return -1;
 	}
 	mkdir("/hmosroot", 0755);
-	if (mount(dev, "/hmosroot", hostfs, MS_RDONLY | MS_NOATIME | MS_NOSUID | MS_NODEV, NULL)) {
+	if (mount(dev, "/hmosroot", hostfs, (hostrw ? 0 : MS_RDONLY) | MS_NOATIME | MS_NOSUID | MS_NODEV,
+		  hostrw && !strcmp(hostfs, "ext4") ? "discard" : NULL)) {
 		klog("mount %s (%s) failed: %s", dev, hostfs, strerror(errno));
 		return -1;
 	}
-	klog("images from %s (%s) %s/", dev, hostfs, imgdir);
+	klog("images from %s (%s, %s) %s/", dev, hostfs, hostrw ? "rw, shared with /data" : "ro", imgdir);
 	mapf = fopen("/hmos_dm.txt", "w");
 	mkdir("/etc", 0755);
 	fstab = fopen("/etc/fstab.required", "w");
@@ -473,11 +538,21 @@ static const char *snap_cmds[][8] = {
 	{ "ps.txt", "/system/bin/ps", "-ef", NULL },
 	{ "threads.txt", "/system/bin/sh", "-c",
 	  "top -H -b -n 1 -m 40; for p in $(pidof composer_host render_service riladapter_host audio_host "
-	  "foundation); do echo fds $p $(cat /proc/$p/comm) $(ls /proc/$p/fd | wc -l); done", NULL },
+	  "foundation); do echo fds $p $(cat /proc/$p/comm) $(ls /proc/$p/fd | wc -l); done; "
+	  "for p in $(pidof composer_host render_service); do echo fdtypes $p; ls -l /proc/$p/fd | "
+	  "awk '{print $NF}' | sed 's/[0-9]//g' | sort | uniq -c | sort -rn | head -6; done", NULL },
 	{ "dev.txt", "/system/bin/ls", "-lZ", "/dev/dri", "/dev/binder", "/dev/graphics", NULL },
 	{ "param.txt", "/system/bin/param", "get", NULL },
 	{ "sa.txt", "/system/bin/hidumper", "-ls", NULL },
 	{ "mounts.txt", "/system/bin/cat", "/proc/mounts", NULL },
+	/* touch: does the controller interrupt (kernel side), and did multimodalinput take the device and get a
+	 * display to map it to (userspace side)? */
+	{ "input.txt", "/system/bin/sh", "-c",
+	  "grep -i -E 'stmfts|gpio' /proc/interrupts; cat /proc/bus/input/devices; ls -lZ /dev/input; "
+	  "for e in /sys/class/input/event*; do echo $e $(cat $e/device/name) props=$(cat $e/device/properties) "
+	  "abs=$(cat $e/device/capabilities/abs) key=$(cat $e/device/capabilities/key); done; "
+	  "hidumper -s 3101 -a -d; hidumper -s 3101 -a -w; hidumper -s 3101 -a -e; "
+	  "hidumper -s DisplayManagerService -a -a 2>/dev/null | head -60", NULL },
 	{ "gpu.txt", "/system/bin/ls", "-lZ", "/dev/kgsl-3d0", "/dev/ion", "/vendor/firmware", NULL },
 	{ "hw.txt", "/system/bin/sh", "-c",
 	  "cat /proc/asound/cards; ls /sys/class/net; for s in /sys/bus/msm_subsys/devices/*; do "
@@ -1122,6 +1197,16 @@ static void start_logger(void)
 				next_snap++;
 			}
 			drm_debug_tick(&now);
+			/* /dev/hmos/ ids: init's /dev is up a few seconds in; written again at 30 s in case init's
+			 * first stage replaced /dev in between */
+			{
+				static int published;
+				if ((published == 0 && now.tv_sec - t0.tv_sec >= 5) ||
+				    (published == 1 && now.tv_sec - t0.tv_sec >= 30)) {
+					efs_publish();
+					published++;
+				}
+			}
 			if (autorecovery_secs && now.tv_sec - t0.tv_sec >= autorecovery_secs) {
 				klog("autorecovery: %d s elapsed, final snapshot then reboot to recovery", autorecovery_secs);
 				if (snap_dir >= 0)
@@ -1203,6 +1288,7 @@ static int read_int_file(const char *p)
 static int charger_online(void)
 {
 	static const char *nodes[] = {
+		"/sys/class/power_supply/max77865-charger/online",	/* dream2lte mainline */
 		"/sys/class/power_supply/usb/online", "/sys/class/power_supply/usb/present",
 		"/sys/class/power_supply/ac/online", "/sys/class/power_supply/dc/online",
 	};
@@ -1215,6 +1301,26 @@ static int charger_online(void)
 			seen = 1;
 	}
 	return seen ? 0 : 1; /* unknown: assume plugged in */
+}
+
+/*
+ * The boot mode. On the Samsung vendor kernels S-Boot's androidboot.mode=... is on the command line. A mainline
+ * kernel on dream2lte has a built-in command line (CONFIG_CMDLINE_FORCE); the boot shim copies S-Boot's mode into
+ * /chosen/dream2lte,sboot-mode of the kernel's DTB instead ("charger", "none", ...).
+ */
+static int boot_mode_is_charger(const char *cmdline)
+{
+	if (strstr(cmdline, "androidboot.mode=charger"))
+		return 1;
+	char m[32] = {0};
+	int fd = open("/proc/device-tree/chosen/dream2lte,sboot-mode", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	int n = read(fd, m, sizeof(m) - 1);
+	close(fd);
+	if (n > 0)
+		klog("S-Boot boot mode (from the shim): %s", m);
+	return n > 0 && !strncmp(m, "charger", 7);
 }
 
 static void charger_mode(void)
@@ -1274,48 +1380,76 @@ static void charger_mode(void)
  * hmos.policytest=1: load the HarmonyOS SELinux policy from here, with the log being written synchronously, to see
  * whether the kernel survives it (the phone resets within a fraction of a second of init_early starting).
  */
-/* hmos.fbtest=1: paint colour bars on the DECON framebuffer and keep /dev/fb0 open from a helper process.
- * Proves the panel/DECON/backlight path independent of HarmonyOS. The kernel powers the panel off on the LAST
- * close of fb0 (decon_release -> decon_disable), which is what the HarmonyOS composer's open/ioctl/close does
- * to the screen, so the held fd also keeps the panel lit until the real composer is fixed. */
+/* hmos.fbtest=1: paint colour bars on /dev/fb0 (the exynos-drm fbdev emulation, CONFIG_DRM_FBDEV_EMULATION) and
+ * keep it open from a helper process. Proves the panel/DECON/backlight path independent of HarmonyOS. */
 #include <linux/fb.h>
-/* Samsung DECON window-config ABI (exynos9810 dpu, decon.h without CONFIG_SUPPORT_DSU): same layout as the kernel */
-struct sdecon_rect { int x, y; uint32_t w, h; };
-struct sdecon_frame { int x, y; uint32_t w, h, f_w, f_h; };
-struct sdecon_dpp { uint64_t addr[3]; int rot, eq_mode, comp_src, hdr_std; uint32_t min_lum, max_lum; };
-struct sdecon_win {
-	int state;                      /* 0 disabled, 1 color, 2 buffer, 3 update, 4 cursor */
-	union {
-		uint32_t color;
-		struct {
-			int fd_idma[3];
-			int acq_fence, rel_fence, plane_alpha, blending, idma_type, format;
-			struct sdecon_dpp dpp;
-			struct sdecon_rect block, transparent, opaque;
-			struct sdecon_frame src;
-		};
-	};
-	struct sdecon_frame dst;
-	_Bool protection, compression;
-};
-struct sdecon_data {
-	int retire_fence, fd_odma;
-	struct sdecon_win config[7];
-	struct { int remained_frames; uint32_t reserved[7]; } extra;
-};
-#define S3CFB_WIN_CONFIG _IOW('F', 209, struct sdecon_data)
-
-static void decon_commit(int fd, struct sdecon_data *d, const char *what)
+/*
+ * hmos.zram=<MiB>: compressed swap on /dev/zram0, set up before init. HarmonyOS's memmgr expects Huawei's
+ * hyperhold/zswapd and never turns zram on here; without any swap 4 GB fills up (OOM kills after ~20 min).
+ */
+#include <sys/swap.h>
+static int sysfs_put(const char *path, const char *val)
 {
-	d->retire_fence = -1;
-	d->fd_odma = -1;
-	int r = ioctl(fd, S3CFB_WIN_CONFIG, d);
-	klog("fbtest: WIN_CONFIG %s -> %d errno %d retire_fence %d", what, r, r ? errno : 0, d->retire_fence);
-	if (r == 0 && d->retire_fence > 0) {
-		struct pollfd pf = { .fd = d->retire_fence, .events = POLLIN };
-		klog("fbtest: retire fence wait -> %d", poll(&pf, 1, 1000));
-		close(d->retire_fence);
+	int fd = open(path, O_WRONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ssize_t n = write(fd, val, strlen(val));
+	close(fd);
+	return n == (ssize_t)strlen(val) ? 0 : -1;
+}
+
+static void zram_setup(const char *cmdline)
+{
+	char v[16] = "";
+	if (!cmdline_get(cmdline, "hmos.zram", v, sizeof(v)))
+		return;
+	long mb = atol(v);
+	if (mb <= 0)
+		return;
+	if (sysfs_put("/sys/block/zram0/comp_algorithm", "lz4"))	/* optional: lzo-rle is the fallback */
+		klog("zram: lz4 not available, kernel default compressor");
+	char sz[32];
+	snprintf(sz, sizeof(sz), "%ldM", mb);
+	if (sysfs_put("/sys/block/zram0/disksize", sz)) {
+		klog("zram: disksize %s failed: %s", sz, strerror(errno));
+		return;
 	}
+	int fd = -1;
+	for (int i = 0; i < 50 && fd < 0; i++) {	/* devtmpfs node appears with the device */
+		fd = open("/dev/zram0", O_RDWR | O_CLOEXEC);
+		if (fd < 0)
+			usleep(20000);
+	}
+	if (fd < 0) {
+		klog("zram: open /dev/zram0: %s", strerror(errno));
+		return;
+	}
+	/* mkswap: version-1 header in the first page, "SWAPSPACE2" in its last 10 bytes */
+	long pg = sysconf(_SC_PAGESIZE);
+	static unsigned char hdr[65536];
+	if (pg <= 0 || pg > (long)sizeof(hdr)) {
+		close(fd);
+		return;
+	}
+	memset(hdr, 0, pg);
+	uint32_t *w = (uint32_t *)(hdr + 1024);
+	w[0] = 1;						/* version */
+	w[1] = (uint32_t)(mb * 1024 * 1024 / pg - 1);	/* last_page */
+	w[2] = 0;						/* nr_badpages */
+	memcpy(hdr + pg - 10, "SWAPSPACE2", 10);
+	ssize_t n = pwrite(fd, hdr, pg, 0);
+	fsync(fd);
+	close(fd);
+	if (n != pg) {
+		klog("zram: writing the swap header failed: %s", strerror(errno));
+		return;
+	}
+	if (swapon("/dev/zram0", SWAP_FLAG_PREFER | (10 << SWAP_FLAG_PRIO_SHIFT))) {
+		klog("zram: swapon failed: %s", strerror(errno));
+		return;
+	}
+	sysfs_put("/proc/sys/vm/swappiness", "100");
+	klog("zram: %ld MiB swap on /dev/zram0", mb);
 }
 
 static void fb_test(void)
@@ -1368,45 +1502,6 @@ static void fb_test(void)
 	v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
 	klog("fbtest: put_vscreeninfo %d, pan %d, unblank %d", ioctl(fd, FBIOPUT_VSCREENINFO, &v),
 	     ioctl(fd, FBIOPAN_DISPLAY, &v), ioctl(fd, FBIOBLANK, 0));
-	{	/* DECON in this kernel stays INIT until a window config arrives: fill a solid colour first */
-		static struct sdecon_data d;
-		int w = v.xres, h = v.yres;
-		memset(&d, 0, sizeof(d));
-		for (i = 0; i < 7; i++)
-			d.config[i].state = 0;
-		d.config[0].state = 1;
-		d.config[0].color = 0x00ff0000;
-		d.config[0].dst = (struct sdecon_frame){ 0, 0, w, h, w, h };
-		decon_commit(fd, &d, "solid red");
-		sleep(2);
-		/* then the bars from the framebuffer memory itself, via an ION dma-buf of the same size */
-		memset(&d, 0, sizeof(d));
-		int ion = open("/dev/ion", O_RDWR | O_CLOEXEC);
-		struct { size_t len, align; unsigned int heap_id_mask, flags; int handle; } al = {
-			(size_t)f.line_length * v.yres, 4096, 1u << 0, 0, 0 };
-		struct { int handle, fd; } sh = { 0, -1 };
-		if (ion >= 0 && ioctl(ion, _IOWR('I', 0, al), &al) == 0 && (sh.handle = al.handle, 1) &&
-		    ioctl(ion, _IOWR('I', 4, sh), &sh) == 0 && sh.fd >= 0) {
-			uint8_t *buf = mmap(NULL, al.len, PROT_READ | PROT_WRITE, MAP_SHARED, sh.fd, 0);
-			if (buf != MAP_FAILED) {
-				memcpy(buf, fb, al.len);
-				struct sdecon_win *c = &d.config[0];
-				c->state = 2;
-				c->fd_idma[0] = sh.fd;
-				c->fd_idma[1] = c->fd_idma[2] = -1;
-				c->acq_fence = c->rel_fence = -1;
-				c->plane_alpha = 255;
-				c->blending = 0;
-				c->idma_type = 0;
-				c->format = 4;          /* DECON_PIXEL_FORMAT_XRGB_8888 */
-				c->src = (struct sdecon_frame){ 0, 0, w, h, w, h };
-				c->dst = c->src;
-				decon_commit(fd, &d, "ion buffer bars");
-			} else
-				klog("fbtest: ion mmap failed: %s", strerror(errno));
-		} else
-			klog("fbtest: ion alloc/share failed (ion %d): %s", ion, strerror(errno));
-	}
 	const char *bl[] = { "/sys/class/backlight/panel/", "/sys/class/backlight/backlight/", NULL };
 	for (i = 0; bl[i]; i++) {
 		char p1[128], b[16] = "";
@@ -1516,15 +1611,16 @@ int main(int argc, char **argv)
 			klog("options from /hmos.conf: %s", conf);
 		}
 	}
-	char imgpart[64] = "", imgdir[64] = "hmosimg", hostfs[16] = "ext4";
+	char imgpart[64] = "", imgdir[64] = "hmosimg", hostfs[16] = "ext4", hostrw[8] = "0";
 	cmdline_get(cmdline, "hmos.imgfs", img_fs, sizeof(img_fs));
 	cmdline_get(cmdline, "hmos.logpart", log_part, sizeof(log_part));
 	cmdline_get(cmdline, "hmos.imgdir", imgdir, sizeof(imgdir));
 	cmdline_get(cmdline, "hmos.imghostfs", hostfs, sizeof(hostfs));
+	cmdline_get(cmdline, "hmos.imghostrw", hostrw, sizeof(hostrw));
 
 	if (cmdline_get(cmdline, "hmos.imgpart", imgpart, sizeof(imgpart))) {
 		/* loop layout (no super partition) */
-		map_images(imgpart, imgdir, hostfs);
+		map_images(imgpart, imgdir, hostfs, hostrw[0] == '1');
 	} else {
 		/* devtmpfs needs a moment for UFS partitions on some boots */
 		char tmp[64];
@@ -1544,9 +1640,11 @@ int main(int argc, char **argv)
 			ioctl(kms_fd, DRM_IOCTL_DROP_MASTER, 0); /* first opener becomes master: give it back */
 		klog("boot verbose on (kms fd %d)", kms_fd);
 	}
+	efs_read_ids();
 	start_logger();
+	zram_setup(cmdline);
 
-	if (strstr(cmdline, "androidboot.mode=charger") && !strstr(cmdline, "hmos.charger=boot"))
+	if (boot_mode_is_charger(cmdline) && !strstr(cmdline, "hmos.charger=boot"))
 		charger_mode();
 
 	if (strstr(cmdline, "hmos.policytest=1"))

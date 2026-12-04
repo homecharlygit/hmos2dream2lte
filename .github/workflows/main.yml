@@ -1,7 +1,8 @@
-name: Build Mesa llvmpipe for HarmonyOS (star2lte)
+name: Build Mesa panfrost + llvmpipe for HarmonyOS (dream2lte)
 
-# Cross-builds LLVM (AArch64, static) and Mesa 26.1 with llvmpipe for aarch64-linux-ohos.
-# Result: artifact "mesa-llvmpipe" with the files for patches/11-gpu-mesa/files/lib64/chipsetsdk.
+# Cross-builds LLVM (AArch64, static) and Mesa 26.1 with panfrost (Mali-G71) + llvmpipe for aarch64-linux-ohos.
+# panfrost needs native build tools (mesa_clc, panfrost_compile), built from the same Mesa tree with the host LLVM.
+# Result: artifact "mesa-panfrost" with the files for patches/11-gpu-mesa/files/lib64/chipsetsdk.
 #
 # Needed once, in the repo:
 #   * build/sysroot-stubs.tar.xz   (made locally with build/make_stub_sysroot.sh: symbol names only, no Huawei code)
@@ -37,7 +38,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld llvm cmake ninja-build python3-mako python3-yaml python3-pip \
-            glslang-tools bison flex pkg-config xz-utils curl patch libexpat1-dev
+            glslang-tools bison flex pkg-config xz-utils curl patch libexpat1-dev \
+            llvm-dev libclang-dev libclang-cpp-dev libclc-18-dev libllvmspirvlib-18-dev spirv-tools libdrm-dev
           pip install --break-system-packages 'meson>=1.4'
           sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
           df -h /mnt
@@ -88,7 +90,7 @@ jobs:
             /mnt/work/llvm-native/bin
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
-      - name: Build Mesa with llvmpipe
+      - name: Build Mesa (panfrost + llvmpipe)
         run: |
           [ -x "$LLVM_PREFIX/bin/llvm-config-host" ] || { echo "LLVM prefix incomplete (cache?)"; exit 1; }
           bash build/build_mesa.sh
@@ -99,5 +101,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mesa-llvmpipe
+          name: mesa-panfrost
           path: patches/11-gpu-mesa/files/lib64/chipsetsdk/

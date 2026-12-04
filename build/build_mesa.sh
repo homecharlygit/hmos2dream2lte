@@ -1,7 +1,9 @@
 #!/bin/bash
-# Mesa 26.1 software GL (softpipe/swrast, OHOS EGL platform) -> patches/11-gpu-mesa/files.
-# MESA_SRC: a Mesa 26.1-devel tree (tested: mesa-for-android-container-adreno, 26.1.0-devel).
-# Needs: meson >= 1.4, ninja, python3-mako, python3-yaml, glslang (host), bison, flex.
+# Mesa 26.1 panfrost (Mali-G71 on mainline) + softpipe fallback, OHOS EGL platform -> patches/11-gpu-mesa/files.
+# MESA_SRC: a Mesa 26.1-devel tree (tested base: mesa-for-android-container-adreno, 26.1.0-devel).
+# Needs: meson >= 1.4, ninja, python3-mako, python3-yaml, glslang (host), bison, flex, and for the native
+#        build-time tools of panfrost (mesa_clc, panfrost_compile): clang, llvm, libclc, spirv-llvm-translator.
+# MESA_NATIVE: where those native tools are built/installed (default: $WORK/mesa-native).
 set -e
 . "$(dirname "$0")/env.sh"
 O=$OH_SRC; M=$WORK/mesa-build; mkdir -p "$M/pc"
@@ -51,11 +53,34 @@ def hdr(s):
         s = s.replace('#ifdef HAVE_ANDROID_PLATFORM\nEGLBoolean\ndri2_initialize_android', '#ifdef HAVE_OHOS_PLATFORM\nEGLBoolean\ndri2_initialize_ohos(_EGLDisplay *disp);\n#endif\n\n#ifdef HAVE_ANDROID_PLATFORM\nEGLBoolean\ndri2_initialize_android', 1)
     return s
 sub('src/egl/drivers/dri2/egl_dri2.h', hdr)
+# mesa_clc against a newer host LLVM (22+): TargetRegistry::lookupTarget takes a Triple
+sub('src/compiler/clc/clc_helpers.cpp', lambda s: s if 'lookupTarget(llvm::Triple(triple)' in s else
+    s.replace('auto target = TargetRegistry::lookupTarget(triple, error_msg);',
+              '#if LLVM_VERSION_MAJOR >= 22\n      auto target = TargetRegistry::lookupTarget(llvm::Triple(triple), error_msg);\n#else\n      auto target = TargetRegistry::lookupTarget(triple, error_msg);\n#endif'))
 PYEOF
-# the real platform implementation: software rendering, no kgsl/DRM
-cp "$PATCH/platform_ohos.c" src/egl/drivers/dri2/platform_ohos.c
+# the real platform implementation: panfrost on its render node (renderD*), kms_swrast on card0 as fallback
+cp "$PATCH/platform_ohos_panfrost.c" src/egl/drivers/dri2/platform_ohos.c
+# Mali-G71 derivative fix (from dream2lte-mainline tools/mesa-g71)
+if patch -p1 -N --dry-run < "$PATCH/0003-pan-bi-fix-derivatives-on-Mali-G71.patch" >/dev/null 2>&1; then
+  patch -p1 -N < "$PATCH/0003-pan-bi-fix-derivatives-on-Mali-G71.patch"
+elif ! patch -p1 -R --dry-run < "$PATCH/0003-pan-bi-fix-derivatives-on-Mali-G71.patch" >/dev/null 2>&1; then
+  echo "WARNING: the G71 derivative patch does not apply to this Mesa: fwidth()-based antialiasing will be wrong"
+fi
 # dma-buf import in the sw winsys: no leak, honour the exporter pitch
 patch -p1 -N --dry-run < "$PATCH/0002-sw-winsys-dmabuf-import.patch" >/dev/null 2>&1 && patch -p1 -N < "$PATCH/0002-sw-winsys-dmabuf-import.patch"
+# --- native build-time tools: Mesa's CL compiler and panfrost's shader precompiler ----------------------------
+N=${MESA_NATIVE:-$WORK/mesa-native}
+if [ ! -x "$N/install/bin/panfrost_compile" ] || [ ! -x "$N/install/bin/mesa_clc" ]; then
+  rm -rf "$N/b"
+  meson setup "$N/b" "$MESA_SRC" --prefix="$N/install" --buildtype=release \
+    -Dplatforms= -Dgallium-drivers=panfrost -Dvulkan-drivers= -Degl=disabled -Dgbm=disabled -Dglx=disabled \
+    -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dglvnd=disabled -Dllvm=enabled -Dmesa-clc=enabled \
+    -Dinstall-mesa-clc=true -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true -Dvideo-codecs= \
+    -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dbuild-tests=false -Dgallium-va=disabled \
+    -Dgallium-rusticl=false -Dtools=
+  ninja -C "$N/b" install
+fi
+export PATH="$N/install/bin:$PATH"
 pc() { printf 'Name: %s\nDescription: %s\nVersion: %s\nLibs: -L%s -l%s\nCflags: %s\n' "$1" "$1" "$2" "$SYSROOT/usr/lib" "$3" "$4" > "$M/pc/$1.pc"; }
 pc libdrm 2.4.120 drm "-I$O/third_party_libdrm -I$O/third_party_libdrm/include/drm"
 pc libhilog 1.0 hilog "-I$O/hiviewdfx_hilog/interfaces/native/innerkits/include"
@@ -82,9 +107,9 @@ cpu = 'armv8-a'
 endian = 'little'
 EOC
 # LLVM_PREFIX (build/build_llvm.sh) set -> llvmpipe (JIT, multithreaded); otherwise softpipe only
-GALLIUM=softpipe; LLVMOPT=disabled; EXTRA=()
+GALLIUM=panfrost,softpipe; LLVMOPT=disabled; EXTRA=()
 if [ -n "${LLVM_PREFIX:-}" ] && [ -x "$LLVM_PREFIX/bin/llvm-config-host" ]; then
-  GALLIUM=llvmpipe,softpipe; LLVMOPT=enabled
+  GALLIUM=panfrost,llvmpipe,softpipe; LLVMOPT=enabled
   sed -i "s#^pkg-config = .*#&\nllvm-config = '$LLVM_PREFIX/bin/llvm-config-host'#" "$M/cross.ini"
   EXTRA=(-Dshared-llvm=disabled -Dcpp_rtti=false)
   # llvm-config's 'native' component is empty here (native = x86 build machine, only AArch64 is built), so the AArch64
@@ -100,7 +125,8 @@ fi
 rm -rf "$M/b"
 meson setup "$M/b" --force-fallback-for=zlib -Dzlib:default_library=static --cross-file "$M/cross.ini" --buildtype=release \
   -Dplatforms=ohos -Degl-native-platform=ohos -Dandroid-stub=false -Dgallium-drivers=$GALLIUM -Dvulkan-drivers= \
-  -Dgles1=enabled -Dgles2=enabled -Dopengl=false -Dgbm=disabled -Dglx=disabled -Degl=enabled -Dllvm=$LLVMOPT "${EXTRA[@]}"
+  -Dgles1=enabled -Dgles2=enabled -Dopengl=false -Dgbm=disabled -Dglx=disabled -Degl=enabled -Dllvm=$LLVMOPT \
+  -Dmesa-clc=system -Dprecomp-compiler=system -Dbuild-tests=false -Dtools= -Dvideo-codecs= "${EXTRA[@]}"
 ninja -C "$M/b"
 F=$REPO/patches/11-gpu-mesa/files/lib64/chipsetsdk; mkdir -p "$F"
 # real libraries only: meson also leaves *.symbols helper files with similar names

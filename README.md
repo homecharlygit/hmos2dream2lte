@@ -18,11 +18,13 @@ driver. Keep TWRP and a backup of your stock firmware.
 | Boot to lock screen / launcher | ✅ Works (first boot takes a few minutes) |
 | Display (DRM/KMS composer on exynos-drm) | ✅ Works, 1440x2960 at 60 Hz |
 | GPU (Mesa panfrost, Mali-G71) | ✅ render_service draws on the GPU (OpenGL ES) |
-| Touchscreen (STM FTS8), buttons | ✅ Works (touch after sleep: fixed in the kernel, being tested) |
+| Touchscreen (STM FTS8), buttons | ✅ Works, including after sleep and double-tap-to-wake |
 | Memory (4 GB) | ✅ zram swap from hmos-preinit, unneeded Huawei apps removed |
-| WiFi (BCM4361, brcmfmac) | 🔧 Driver and firmware in, being tested with HarmonyOS's WiFi service |
-| Bluetooth (BCM4361, hci_bcm) | 🔧 hci0 handed to the HarmonyOS stack, being tested |
-| Audio: loudspeaker, headphone jack | 🔧 ABOX + CS47L93 + MAX98506, tinyalsa HAL, being tested |
+| WiFi (BCM4361, brcmfmac) | ✅ Scans and connects (2.4 and 5 GHz), survives sleep |
+| Bluetooth (BCM4361, hci_bcm) | ✅ Finds devices, uses the phone's own address from EFS |
+| Audio: loudspeaker, headphone jack | ✅ ABOX + CS47L93 + MAX98506, tinyalsa HAL, works after sleep |
+| Battery level (MAX77865 fuel gauge) | ✅ Real level and charging state |
+| Always-on display | 🔧 Panel stays on with the AOD screen, but the clock does not update yet (HarmonyOS expects Huawei's sensorhub `/dev/aod`) |
 | Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
 | Cameras, sensors, fingerprint, NFC, GPS | ❌ No |
 | Hardware video decoding (MFC) | ❌ The kernel driver works, HarmonyOS has no codec HAL for it yet |

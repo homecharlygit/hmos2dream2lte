@@ -13,8 +13,10 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | ashmem, access token id, binder sender info, fs emu, fs-verity stub, memcg knobs, DRM auth | ✅ used by HarmonyOS |
 | `uname` release 5.10.0 (`CONFIG_OHOS_UNAME_RELEASE`, `hmos.uname=`) | ✅ libuv in the apps uses io_uring on newer releases, which the app seccomp filter kills (SIGSYS) |
 | ACPM DVFS firmware (built in) | ✅ CPU and GPU DVFS, needed by panfrost |
-| touchscreen resume (stmfts) | 🔧 sensing is switched back on after s2idle (it stayed off: dead touch after the first sleep) |
-| modules (`kernel-out/modules`) | 🔧 WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
+| touchscreen resume (stmfts) | ✅ sensing is switched back on after s2idle; with the input open the touch irq wakes the phone instead (double-tap-to-wake) |
+| suspend (s2idle) | ✅ brcmfmac stays in D0, pd_abox stays powered, exynos-drm can keep the AOD frame on screen |
+| firmware loading | ✅ PID 1 keeps its root when it unshares fs state (7.3 reset it to nullfs: every firmware load failed) |
+| modules (`kernel-out/modules`) | ✅ WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
 
 ## Build pipeline
 
@@ -38,9 +40,9 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 37-kirin-daemons-off, 41-chipset-vsync-stub | ✅ | userspace only |
 | 50-remove-setup-wizard | ✅ | the setup wizard needs a network |
 | 51-trim-huawei-apps | ✅ | 4 GB RAM: Huawei cloud, AI, health, wallet, music, games... removed |
-| 30-modules-firmware | 🔧 | modules + Samsung firmware from the phone's VENDOR dump, WiFi MAC from EFS |
-| 31-audio | 🔧 | tinyalsa HAL for the dream2lte card: loudspeaker / headphones, 48 kHz, no capture |
-| 35-bluetooth | 🔧 | hci0 through an HCI user channel, bridged to H4; address from EFS |
+| 30-modules-firmware | ✅ | modules + Samsung firmware from the phone's VENDOR dump, WiFi MAC from EFS |
+| 31-audio | ✅ | tinyalsa HAL for the dream2lte card: loudspeaker / headphones, 48 kHz, 2 periods of 1920 frames, no capture |
+| 35-bluetooth | ✅ | hci0 through an HCI user channel, bridged to H4; address from EFS |
 | 60-debug-tools | ✅ | off by default |
 | 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |

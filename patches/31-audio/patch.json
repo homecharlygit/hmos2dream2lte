@@ -1,0 +1,19 @@
+{
+  "name": "Audio: loudspeaker + headphones (ABOX, CS47L93, MAX98506)",
+  "default": true,
+  "requires": ["30-modules-firmware"],
+  "description": "tinyalsa audio HAL (OpenHarmony VDI, src/audio/sweet_audio_vdi.cpp built with D2L_DREAM2LTE) for the mainline dream2lte sound card: one 48 kHz playback stream to the loudspeaker (MAX98506) or the headphone jack (CS47L93 HPOUT2), switched with the card's Output control (etc/dream2lte/mixer_paths.xml). No microphones and no earpiece on mainline yet: capture records silence. The audio policy is reduced to plain PCM playback/capture. Build the library with build/build_ohos.sh.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libaudio_primary_impl.z.so",
+      "dst": "lib64/libaudio_primary_impl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/dream2lte/mixer_paths.xml",
+      "dst": "etc/dream2lte/mixer_paths.xml",
+      "mode": "0644"
+    }
+  ],
+  "hook": "hook.py"
+}

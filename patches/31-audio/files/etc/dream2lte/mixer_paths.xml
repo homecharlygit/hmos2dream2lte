@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Galaxy S8+ (dream2lte) on mainline: card "dream2lte" (dream2lte-mainline sound/soc/samsung/dream2lte.c).
+     One playback stream, sent either to the CS47L93 headphone output (HPOUT2, ABOX UAIF0) or to the MAX98506
+     loudspeaker (ABOX UAIF4); the machine driver's "Output" control switches between them. Routing is the
+     same as dream2lte-mainline's rootfs/armtix-audio. No earpiece and no microphones on mainline yet. -->
+<mixer>
+    <!-- defaults: codec AIF1 to the headphone amplifier -->
+    <ctl name="HPOUT2 Digital Switch" value="1" />
+    <ctl name="HPOUT2L Input 1" value="AIF1RX1" />
+    <ctl name="HPOUT2R Input 1" value="AIF1RX2" />
+    <ctl name="Output" value="Speaker" />
+
+    <path name="speaker">
+        <ctl name="Output" value="Speaker" />
+    </path>
+    <!-- no earpiece driver yet: calls and voice notes go to the loudspeaker -->
+    <path name="handset">
+        <ctl name="Output" value="Speaker" />
+    </path>
+    <path name="headphones">
+        <ctl name="Output" value="Headphones" />
+    </path>
+    <path name="deep-buffer-playback" />
+    <path name="low-latency-playback" />
+    <path name="audio-record" />
+</mixer>

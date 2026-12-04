@@ -1,0 +1,15 @@
+{
+  "name": "Bluetooth (BCM4361 through the kernel's hci0)",
+  "default": true,
+  "requires": ["30-modules-firmware"],
+  "description": "Vendor library for the HarmonyOS Bluetooth HCI service (src/bluetooth/d2l_bt_vendor.c): the mainline hci_bcm driver powers the BCM4361 and loads its patch file, and the library hands hci0 to the HarmonyOS stack through an HCI user channel socket, bridged to the H4 byte stream the stack expects. It sets the phone's address from EFS (/dev/hmos/bt_addr, hmos-preinit). blue_host gets CAP_NET_ADMIN and CAP_NET_RAW for the user channel. Build the library with build/build_ohos.sh.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libbt_vendor.z.so",
+      "dst": "lib64/libbt_vendor.z.so",
+      "mode": "0644"
+    }
+  ],
+  "edits": ["chip_prod"],
+  "hook": "hook.py"
+}

@@ -10,7 +10,7 @@ CXX="ohos-clang++ -std=c++17 -O2 -fPIC -Wno-everything"
 CC="ohos-clang -O2 -fPIC -Wno-everything"
 BCF="$O/third_party_bounds_checking_function/include"
 
-# ---- display: ION buffer allocator + Samsung DECON (fb0 window-config) composer
+# ---- display: dma-heap/exynos-drm buffer allocator + DRM/KMS composer (exynos DECON + panfrost)
 HAL_INC="-I$S/display/common -I$S/display/hdi-gen -I$S/display/hdi-gen/display -I$S/display/hdi-gen/display/buffer \
  -I$S/display/hdi-gen/display/composer -I$S/display/hdi-gen/display/graphic/common \
  -I$O/drivers_interface/display/composer/hdifd_parcelable -I$O/drivers_interface/display/composer \
@@ -22,18 +22,18 @@ HAL_INC="-I$S/display/common -I$S/display/hdi-gen -I$S/display/hdi-gen/display -
  -I$O/hdf_core/interfaces/inner_api/hdi -I$O/hdf_core/interfaces/inner_api/hdi/base -I$O/hdf_core/interfaces/inner_api/ipc \
  -I$O/hdf_core/interfaces/inner_api/core -I$O/communication_ipc/interfaces/innerkits/ipc_core/include \
  -I$O/commonlibrary_c_utils/base/include -I$O/hiviewdfx_hilog/interfaces/native/innerkits/include \
- -I$BCF"
+ -I$O/third_party_libdrm -I$O/third_party_libdrm/include/drm -I$BCF"
 D=$B/display; mkdir -p "$D/obj"
-$CXX $HAL_INC -shared -o "$D/libdisplay_buffer_vdi_impl.z.so" "$S/display/buffer/sweet_buffer_vdi.cpp" \
-  -Wl,-soname,libdisplay_buffer_vdi_impl.z.so -lhilog -lc++ -lc
+$CXX $HAL_INC -shared -o "$D/libdisplay_buffer_vdi_impl.z.so" "$S/display/buffer/d2l_buffer_vdi.cpp" \
+  -Wl,-soname,libdisplay_buffer_vdi_impl.z.so -ldrm -lhilog -lc++ -lc
 for f in "$S"/display/composer/src/*.cpp; do
   $CXX -I"$S/display/composer/include" $HAL_INC -c "$f" -o "$D/obj/$(basename "${f%.cpp}").o"
 done
 ohos-clang++ -shared -o "$D/libdisplay_composer_vdi_impl.z.so" "$D"/obj/*.o -Wl,-soname,libdisplay_composer_vdi_impl.z.so \
-  -L"$D" -ldisplay_buffer_vdi_impl.z -lhilog -lhdf_utils.z -lsec_shared.z -lhitrace_meter -lutils.z -lc++ -lc
+  -L"$D" -ldisplay_buffer_vdi_impl.z -ldrm -lhilog -lhdf_utils.z -lsec_shared.z -lhitrace_meter -lutils.z -lc++ -lc
 llvm-strip "$D"/*.so
-mkdir -p "$P/10-display-decon/files/lib64"
-cp "$D"/libdisplay_buffer_vdi_impl.z.so "$D"/libdisplay_composer_vdi_impl.z.so "$P/10-display-decon/files/lib64/"
+mkdir -p "$P/10-display-drm/files/lib64"
+cp "$D"/libdisplay_buffer_vdi_impl.z.so "$D"/libdisplay_composer_vdi_impl.z.so "$P/10-display-drm/files/lib64/"
 
 # ---- audio VDI on tinyalsa (BSD-3-Clause)
 A=$B/audio; mkdir -p "$A/obj"
@@ -41,15 +41,15 @@ A=$B/audio; mkdir -p "$A/obj"
 for f in mixer mixer_hw pcm pcm_hw limits snd_card_plugin; do
   $CC -fvisibility=hidden -I"$A/tinyalsa/include" -c "$A/tinyalsa/src/$f.c" -o "$A/obj/ta_$f.o"
 done
-$CXX -fvisibility=hidden -I"$S/audio/vdi" -I"$A/tinyalsa/include" -c "$S/audio/sweet_audio_vdi.cpp" -o "$A/obj/vdi.o"
+$CXX -fvisibility=hidden -I"$S/audio/vdi" -I"$A/tinyalsa/include" -DD2L_DREAM2LTE -c "$S/audio/sweet_audio_vdi.cpp" -o "$A/obj/vdi.o"
 ohos-clang++ -shared -o "$A/libaudio_primary_impl.z.so" "$A"/obj/*.o -Wl,-soname,libaudio_primary_impl.z.so \
   -Wl,--no-undefined -lc++ -lc -lm -ldl
 llvm-strip "$A/libaudio_primary_impl.z.so"
 cp "$A/libaudio_primary_impl.z.so" "$P/31-audio/files/lib64/"
 
-# ---- Bluetooth vendor library (WCN3990 over /dev/ttyHS0)
-ohos-clang -O2 -fPIC -shared -fvisibility=hidden -o "$B/libbt_vendor.z.so" "$S/bluetooth/sweet_bt_vendor.c" \
-  -Wl,-soname,libbt_vendor.z.so -ldl -lc
+# ---- Bluetooth vendor library (kernel hci0 through an HCI user channel)
+ohos-clang -O2 -fPIC -shared -fvisibility=hidden -o "$B/libbt_vendor.z.so" "$S/bluetooth/d2l_bt_vendor.c" \
+  -Wl,-soname,libbt_vendor.z.so -ldl -lpthread -lc
 llvm-strip "$B/libbt_vendor.z.so"; cp "$B/libbt_vendor.z.so" "$P/35-bluetooth/files/lib64/"
 
 # ---- sensor VDI: Snapdragon Sensor Core over QRTR/QMI

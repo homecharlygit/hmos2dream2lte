@@ -1,0 +1,34 @@
+{
+  "name": "Kernel modules + Samsung firmware (WiFi, Bluetooth, audio, video decoder)",
+  "default": true,
+  "description": "The mainline drivers that load firmware when they probe (brcmfmac for the BCM4361 WiFi, hci_uart/btbcm for its Bluetooth, the ABOX/CS47L93/MAX98506 sound card, s5p-mfc) are kernel modules. They are copied to /vendor/modules with their dependencies (from kernel-out/modules, built by scripts/build_kernel.sh) and loaded by /vendor/bin/d2l_modules.sh once /vendor is mounted. The firmware is Samsung's and is not redistributable: it is taken from a dump of the phone's own VENDOR partition (device.json \"stock_vendor\", made with scripts/flash.sh backup) and installed in /vendor/firmware under the names the mainline drivers ask for. The script also gives wlan0 the phone's own MAC address from EFS (/dev/hmos/wifi_mac, written by hmos-preinit).",
+  "vendor_files": [
+    {
+      "src": "files/bin/d2l_modules.sh",
+      "dst": "bin/d2l_modules.sh",
+      "mode": "0755"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs",
+        "cmds": [
+          "start d2l_modules"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "d2l_modules",
+        "path": ["/system/bin/sh", "/vendor/bin/d2l_modules.sh"],
+        "uid": "root",
+        "gid": ["root", "system"],
+        "once": 1,
+        "start-mode": "condition"
+      }
+    ]
+  },
+  "hook": "hook.py",
+  "requires": []
+}

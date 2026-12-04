@@ -50,15 +50,29 @@ constexpr int32_t ERR_INVALID = -3;
 
 constexpr unsigned int CARD = 0;
 constexpr unsigned int PCM_DEEP_BUFFER = 0;
+#ifdef D2L_DREAM2LTE
+/* Galaxy S8+ on mainline: card "dream2lte" (ABOX RDMA0 -> UAIF0 CS47L93 headphones / UAIF4 MAX98506
+ * loudspeaker, picked with the "Output" control), one playback PCM, no capture (mics not supported yet) */
+constexpr unsigned int PCM_LOW_LATENCY = 0;
+constexpr int PLAYBACK_FES = 1;
+#else
 constexpr unsigned int PCM_LOW_LATENCY = 13;
+constexpr int PLAYBACK_FES = 2;
+#endif
 constexpr unsigned int PCM_RECORD = 0;
 constexpr unsigned int PERIOD_FRAMES = 960; /* 20 ms at 48 kHz */
 constexpr unsigned int PERIOD_COUNT = 4;
 
+#ifdef D2L_DREAM2LTE
+const char *MIXER_XML[] = {
+    "/vendor/etc/dream2lte/mixer_paths.xml",
+};
+#else
 const char *MIXER_XML[] = {
     "/vendor/etc/sweet/mixer_paths_idp.xml",
     "/vendor/etc/sweet/mixer_paths_overlay_static.xml",
 };
+#endif
 
 /* ------------------------------------------------------------------ log */
 using LogFn = int (*)(int, int, unsigned int, const char *, const char *, ...);
@@ -567,6 +581,11 @@ uint32_t RateOf(const struct AudioSampleAttributesVdi &a)
 
 void BackendFor(const std::string &device, uint32_t rate)
 {
+#ifdef D2L_DREAM2LTE
+    (void)device;
+    (void)rate;
+    return; /* no DSP back ends on the ABOX card: the mixer paths do the routing */
+#endif
     const char *r = rate == 44100 ? "KHZ_44P1" : (rate <= 48000 ? "KHZ_48" : "KHZ_96");
     if (device == "headphones") {
         g_route.SetCtl("RX_CDC_DMA_RX_0 SampleRate", r);
@@ -615,7 +634,7 @@ bool RenderOpen(Render *r)
         }
         return false;
     }
-    int fe = !g_pcmBusy[0] ? 0 : (!g_pcmBusy[1] ? 1 : -1);
+    int fe = !g_pcmBusy[0] ? 0 : ((PLAYBACK_FES > 1 && !g_pcmBusy[1]) ? 1 : -1);
     if (fe < 0) {
         return false;
     }

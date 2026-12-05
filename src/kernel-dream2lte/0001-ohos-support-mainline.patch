@@ -1,4 +1,4 @@
-From f05c6018225728e6b2065d776c53942ad47be4db Mon Sep 17 00:00:00 2001
+From 45d270cff377e459850c6e5a169f5e029856ff18 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -24,6 +24,7 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../boot/dts/exynos/exynos8895-dream2lte.dts  |  16 +
+ .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 ++-------
  .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
  arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  11 +
  drivers/Kconfig                               |   4 +
@@ -38,6 +39,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/gpu/drm/drm_auth.c                    |   4 +
  drivers/gpu/drm/drm_file.c                    |   8 +
  drivers/gpu/drm/exynos/exynos_drm_drv.c       |  25 ++
+ drivers/input/touchscreen/s6sy761.c           |  25 ++
  drivers/input/touchscreen/stmfts.c            |  59 ++-
  drivers/leds/Kconfig                          |   9 +
  drivers/leds/Makefile                         |   1 +
@@ -67,7 +69,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 44 files changed, 1830 insertions(+), 6 deletions(-)
+ 46 files changed, 1887 insertions(+), 173 deletions(-)
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
@@ -81,14 +83,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 mm/ohos_memcg.c
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
-index a1fbe4ddd..b19dc206c 100644
+index a1fbe4ddd..92ff11c4d 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 @@ -378,6 +378,15 @@ fuel-gauge@36 {
  		power-supplies = <&charger>;
  	};
  
-+	haptic@66 {
++	haptic: haptic@66 {
 +		compatible = "maxim,max77865-haptic";
 +		reg = <0x66>;
 +		/* 20.48 kHz: 128x the LRA's 160 Hz; 75% duty as Samsung's table */
@@ -111,6 +113,239 @@ index a1fbe4ddd..b19dc206c 100644
 +	pinctrl-names = "default";
 +	status = "okay";
 +};
+diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dreamlte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dreamlte.dts
+index da02b557a..a0e932392 100644
+--- a/arch/arm64/boot/dts/exynos/exynos8895-dreamlte.dts
++++ b/arch/arm64/boot/dts/exynos/exynos8895-dreamlte.dts
+@@ -2,196 +2,61 @@
+ /*
+  * Samsung Galaxy S8 (dreamlte/SM-G950F) device tree source
+  *
+- * Copyright (c) 2024, Ivaylo Ivanov <ivo.ivanov.ivanov1@gmail.com>
++ * The S8 and the S8+ share the board design: same SoC, PMIC (S2MPS17), charger/fuel gauge/haptic (MAX77865),
++ * Wi-Fi/BT, audio codec and a 1440x2960 S6E3HA6 panel that S-Boot initialises. This file takes the S8+ tree and
++ * overrides what differs, values from Samsung's dreamlte (rev 0x0a) device tree:
++ *  - touchscreen: Samsung LSI S6SY761 ("Y761") at 0x48; some units have an STM FTS9 at 0x49 instead (the vendor
++ *    kernel picks one with an ID pin), so both nodes stay and the absent chip fails its probe
++ *  - touch AVDD (LDO35) 3.0 V instead of 3.3 V
++ *  - 3000 mAh battery, 2.15 A charging
++ *  - haptic: the S8's LRA wants a 42317 ns PWM period (S8+: 48828)
++ *  - 5.8" panel: 64 x 132 mm
++ *
++ * Copyright (c) 2024, Ivaylo Ivanov <ivo.ivanov.ivanov1@gmail.com> (the original dreamlte support)
+  */
+ 
+-/dts-v1/;
+-#include "exynos8895.dtsi"
+-#include <dt-bindings/gpio/gpio.h>
+-#include <dt-bindings/input/input.h>
+-#include <dt-bindings/interrupt-controller/irq.h>
+-#include <dt-bindings/soc/samsung,exynos-usi.h>
++#include "exynos8895-dream2lte.dts"
+ 
+ / {
+ 	model = "Samsung Galaxy S8 (SM-G950F)";
+ 	compatible = "samsung,dreamlte", "samsung,exynos8895";
+-	chassis-type = "handset";
+-
+-	aliases {
+-		mmc0 = &mmc;
+-	};
+-
+-	chosen {
+-		#address-cells = <2>;
+-		#size-cells = <1>;
+-		ranges;
+-
+-		framebuffer: framebuffer@cc000000 {
+-			compatible = "simple-framebuffer";
+-			reg = <0 0xcc000000 (1440 * 2960 * 4)>;
+-			width = <1440>;
+-			height = <2960>;
+-			stride = <(1440 * 4)>;
+-			format = "a8r8g8b8";
+-		};
+-	};
+-
+-	memory@80000000 {
+-		device_type = "memory";
+-		reg = <0x0 0x80000000 0x3c800000>,
+-		      <0x0 0xc0000000 0x40000000>,
+-		      <0x8 0x80000000 0x80000000>;
+-	};
+-
+-	reserved-memory {
+-		#address-cells = <2>;
+-		#size-cells = <1>;
+-		ranges;
+-
+-		ramoops@92000000 {
+-			compatible = "ramoops";
+-			reg = <0 0x92000000 0x8000>;
+-			record-size = <0x4000>;
+-			console-size = <0x4000>;
+-		};
+-
+-		cont_splash_mem: framebuffer@cc000000 {
+-			reg = <0 0xcc000000 (1440 * 2960 * 4)>;
+-			no-map;
+-		};
+-	};
+-
+-	gpio-keys {
+-		compatible = "gpio-keys";
+-
+-		pinctrl-0 = <&key_power &key_voldown &key_volup &key_wink>;
+-		pinctrl-names = "default";
+-
+-		power-key {
+-			label = "Power";
+-			linux,code = <KEY_POWER>;
+-			gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
+-			wakeup-source;
+-		};
++};
+ 
+-		voldown-key {
+-			label = "Volume Down";
+-			linux,code = <KEY_VOLUMEDOWN>;
+-			gpios = <&gpa0 4 GPIO_ACTIVE_LOW>;
+-		};
++&battery {
++	charge-full-design-microamp-hours = <3000000>;
++	constant-charge-current-max-microamp = <2150000>;
++};
+ 
+-		volup-key {
+-			label = "Volume Up";
+-			linux,code = <KEY_VOLUMEUP>;
+-			gpios = <&gpa0 3 GPIO_ACTIVE_LOW>;
+-		};
++&haptic {
++	/* vendor haptic,duty: period 0xa54d = 42317 ns; the driver's default duty is 3/4 of the period */
++	pwms = <&pwm 1 42317 0>;
++	/delete-property/ maxim,duty-ns;
++};
+ 
+-		/* Typically used for Bixby. Map it as a camera button for now */
+-		wink-key {
+-			label = "Camera";
+-			linux,code = <KEY_CAMERA>;
+-			gpios = <&gpa0 6 GPIO_ACTIVE_LOW>;
+-			wakeup-source;
+-		};
+-	};
++&decon {
++	width-mm = <64>;
++	height-mm = <132>;
++};
+ 
+-	/* TODO: Remove once PMIC is implemented  */
+-	reg_placeholder: regulator-0 {
+-		compatible = "regulator-fixed";
+-		regulator-name = "reg-placeholder";
+-	};
++&tsp_avdd {
++	regulator-min-microvolt = <3000000>;
++	regulator-max-microvolt = <3000000>;
+ };
+ 
+ &hsi2c_23 {
+-	status = "okay";
+-
+ 	touchscreen@48 {
+ 		compatible = "samsung,s6sy761";
+ 		reg = <0x48>;
+ 
+-		/* TODO: Update once PMIC is implemented */
+-		avdd-supply = <&reg_placeholder>;
+-		vdd-supply = <&reg_placeholder>;
+-
+ 		interrupt-parent = <&gpa1>;
+ 		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+ 
+ 		pinctrl-0 = <&ts_int>;
+ 		pinctrl-names = "default";
+-	};
+-};
+-
+-&oscclk {
+-	clock-frequency = <26000000>;
+-};
+-
+-&mmc {
+-	pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &sd2_cd>;
+-	pinctrl-names = "default";
+ 
+-	bus-width = <4>;
+-	card-detect-delay = <200>;
+-	cd-gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+-	clock-frequency = <800000000>;
+-	disable-wp;
+-	sd-uhs-sdr50;
+-	sd-uhs-sdr104;
+-
+-	/* TODO: Add regulators once PMIC is implemented */
+-
+-	samsung,dw-mshc-ciu-div = <3>;
+-	samsung,dw-mshc-ddr-timing = <1 2>;
+-	samsung,dw-mshc-sdr-timing = <0 3>;
+-
+-	status = "okay";
+-};
+-
+-&pinctrl_alive {
+-	key_power: key-power-pins {
+-		samsung,pins = "gpa2-4";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
++		avdd-supply = <&tsp_avdd>;
++		vdd-supply = <&tsp_io>;
+ 	};
+ 
+-	key_voldown: key-voldown-pins {
+-		samsung,pins = "gpa0-4";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+-	};
+-
+-	key_volup: key-volup-pins {
+-		samsung,pins = "gpa0-3";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+-	};
+-
+-	key_wink: key-wink-pins {
+-		samsung,pins = "gpa0-6";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+-	};
+-
+-	sd2_cd: sd2-cd-pins {
+-		samsung,pins = "gpa1-5";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
+-	};
+-
+-	ts_int: ts-int-pins {
+-		samsung,pins = "gpa1-0";
+-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+-		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+-	};
+-};
+-
+-&usi9 {
+-	samsung,mode = <USI_MODE_I2C0_1>;
+-
+-	status = "okay";
++	/* STM FTS9 (fts9cd56_dream1) on the units that have one: the S8+ node at 0x49 is kept as is */
+ };
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi b/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi
 index 65f25cf39..b45dc8b25 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895-pinctrl.dtsi
@@ -954,6 +1189,63 @@ index 3244ca005..b36d10b1e 100644
  	drm_mode_config_helper_resume(drm_dev);
  }
  
+diff --git a/drivers/input/touchscreen/s6sy761.c b/drivers/input/touchscreen/s6sy761.c
+index 899c179fb..0bfafad69 100644
+--- a/drivers/input/touchscreen/s6sy761.c
++++ b/drivers/input/touchscreen/s6sy761.c
+@@ -108,6 +108,9 @@ struct s6sy761_data {
+ 
+ 	u16 devid;
+ 	u8 tx_channel;
++#ifdef CONFIG_OHOS
++	bool wake_armed;
++#endif
+ };
+ 
+ /*
+@@ -463,6 +466,10 @@ static int s6sy761_probe(struct i2c_client *client)
+ 		return err;
+ 
+ 	pm_runtime_enable(&client->dev);
++#ifdef CONFIG_OHOS
++	/* HarmonyOS suspends (s2idle) right after the screen goes off: a touch must be able to wake it (dt2w) */
++	device_init_wakeup(&client->dev, true);
++#endif
+ 
+ 	return 0;
+ }
+@@ -492,6 +499,17 @@ static int s6sy761_suspend(struct device *dev)
+ {
+ 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+ 
++#ifdef CONFIG_OHOS
++	/*
++	 * Same as stmfts on the S8+: while the input device is open, keep the controller powered and sensing and
++	 * let its interrupt wake the system, so double tap to wake works after the phone has suspended.
++	 */
++	if (input_device_enabled(sdata->input) && device_may_wakeup(dev) &&
++	    !enable_irq_wake(sdata->client->irq)) {
++		sdata->wake_armed = true;
++		return 0;
++	}
++#endif
+ 	s6sy761_power_off(sdata);
+ 
+ 	return 0;
+@@ -502,6 +520,13 @@ static int s6sy761_resume(struct device *dev)
+ 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+ 	int err;
+ 
++#ifdef CONFIG_OHOS
++	if (sdata->wake_armed) {
++		sdata->wake_armed = false;
++		disable_irq_wake(sdata->client->irq);
++		return 0;
++	}
++#endif
+ 	err = s6sy761_power_on(sdata);
+ 	if (err)
+ 		return err;
 diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
 index e98b4e106..9e45e56a1 100644
 --- a/drivers/input/touchscreen/stmfts.c

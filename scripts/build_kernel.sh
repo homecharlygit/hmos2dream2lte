@@ -1,7 +1,8 @@
 #!/bin/bash
-# Build the Galaxy S8+ (dream2lte, Exynos 8895) mainline kernel for HarmonyOS.
+# Build the Galaxy S8+ (dream2lte) / S8 (dreamlte) mainline kernel for HarmonyOS (Exynos 8895).
 #
 #   scripts/build_kernel.sh                 # fetch, patch, configure, build -> kernel-out/shim.bin (+ Image, dtb)
+#   DEVICE=dreamlte scripts/build_kernel.sh # Galaxy S8: same Image, its own DTB -> kernel-out/dreamlte/shim.bin
 #   scripts/build_kernel.sh --configure     # stop after the configuration (fast check)
 #
 # The kernel is proshiv85-byte/dream2lte-mainline (Linux 7.3 + its patches/) with the OpenHarmony patch from
@@ -15,7 +16,8 @@
 #   D2L_REV       its commit                         (default: the one the OHOS patch was made against)
 #   ACPM_FW       exynos8895_acpm_dvfs.fw (Samsung's APM DVFS plugin, see docs/KERNEL.md). Without it CPU and GPU
 #                 stay at the bootloader clocks. ACPM_FW=none builds without it on purpose.
-#   DEVICE        devices/<name>/device.json for the command line (default: dream2lte)
+#   DEVICE        devices/<name>/device.json: command line and DTB ("dtb"); default: dream2lte. Output goes to
+#                 kernel-out/ for dream2lte and kernel-out/<name>/ for the others
 #   DEV_RECOVERY  1 (default): every reset of the new kernel lands in TWRP (bring-up); 0: resets reboot normally
 #   LZ4           1: carry the Image LZ4-compressed in the shim (smaller boot.img, ~15 s slower boot). Default: auto
 #   CROSS_COMPILE aarch64 cross toolchain prefix     (default: aarch64-linux-gnu-)
@@ -38,6 +40,7 @@ JOBS=${JOBS:-$(nproc)}
 PATCH="$REPO/src/kernel-dream2lte/0001-ohos-support-mainline.patch"
 FRAG="$REPO/src/kernel-dream2lte/ohos.fragment"
 OUT="$REPO/kernel-out"
+[ "$DEVICE" = dream2lte ] || OUT="$REPO/kernel-out/$DEVICE"
 D2L="$W/dream2lte-mainline"
 SRC="$D2L/linux"
 B="$W/build"
@@ -77,15 +80,18 @@ else
 fi
 
 # ---- command line (built in: S-Boot's is ignored, CONFIG_CMDLINE_FORCE) --------------------------------------
-CMDLINE=$(python3 - "$REPO" "$DEVICE" <<'PY'
+devjson() {
+  python3 - "$REPO" "$DEVICE" "$1" <<'PY'
 import json, sys, os
 d = json.load(open(os.path.join(sys.argv[1], "devices", sys.argv[2], "device.json")))
-c = d.get("kernel_cmdline")
-if not c:
-    sys.exit("device.json has no kernel_cmdline")
-print(c)
+v = d.get(sys.argv[3], "exynos8895-" + sys.argv[2] if sys.argv[3] == "dtb" else None)
+if not v:
+    sys.exit("device.json has no " + sys.argv[3])
+print(v)
 PY
-) || die "could not read kernel_cmdline from devices/$DEVICE/device.json"
+}
+CMDLINE=$(devjson kernel_cmdline) || die "could not read kernel_cmdline from devices/$DEVICE/device.json"
+DTBNAME=$(devjson dtb) || die "could not read dtb from devices/$DEVICE/device.json"
 [ ${#CMDLINE} -lt 2000 ] || die "kernel_cmdline is ${#CMDLINE} bytes (COMMAND_LINE_SIZE is 2048)"
 
 # ---- ACPM DVFS plugin (built into the kernel: exynos-acpm loads it before any filesystem exists) ------------
@@ -126,9 +132,9 @@ echo "config ok"
 
 # ---- build ----------------------------------------------------------------------------------------------------
 say "building Image + dtb (this takes a while)"
-"${M[@]}" Image exynos/exynos8895-dream2lte.dtb
+"${M[@]}" Image "exynos/$DTBNAME.dtb"
 IMG="$B/arch/arm64/boot/Image"
-DTB="$B/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dtb"
+DTB="$B/arch/arm64/boot/dts/exynos/$DTBNAME.dtb"
 [ -f "$IMG" ] || die "Image was not produced"
 # modules: the drivers that load firmware from /vendor/firmware at probe (WiFi, Bluetooth, audio, MFC) are
 # modules, loaded by an init job once /vendor is mounted (patch 30-modules picks the ones it needs)
@@ -150,10 +156,10 @@ make -s -C "$B/shim" CROSS_COMPILE="$CROSS" DEV_RECOVERY="${DEV_RECOVERY:-1}" LZ
 mkdir -p "$OUT"
 cp "$B/shim/shim.bin" "$OUT/shim.bin"
 cp "$IMG" "$OUT/Image"
-cp "$DTB" "$OUT/exynos8895-dream2lte.dtb"
+cp "$DTB" "$OUT/$DTBNAME.dtb"
 cp "$B/.config" "$OUT/kernel.config"
 rm -rf "$OUT/modules" && cp -r "$B/modinst/lib/modules/"* "$OUT/modules"
 say "done"
 ls -l "$OUT"
 echo
-echo "Next: scripts/build_rom.sh --ota <update.zip> --stock-boot <your BOOT backup>  (kernel-out/shim.bin is the kernel)"
+echo "Next: scripts/build_rom.sh --device $DEVICE --ota <update.zip> --stock-boot <your BOOT backup>  ($OUT/shim.bin is the kernel)"

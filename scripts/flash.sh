@@ -1,5 +1,6 @@
 #!/bin/bash
-# Flash helper for the Galaxy S8+ (dream2lte) in TWRP (adb). Wraps the scripts generated next to the images.
+# Flash helper for the Galaxy S8+ (dream2lte) and S8 (DEVICE=dreamlte) in TWRP (adb). Wraps the scripts generated
+# next to the images. DEVICE=dreamlte scripts/flash.sh ... for the S8 (backups then go to backup/dreamlte/).
 #
 #   scripts/flash.sh backup               pull the stock boot.img (and EFS) to ./backup/   <- do this first
 #   scripts/flash.sh repartition          storage.mode partitions: add the HMOS_* partitions at the end of USERDATA
@@ -10,18 +11,24 @@
 #   scripts/flash.sh boot [out]           only write boot.img (after changing the kernel)
 #   scripts/flash.sh restore-boot         write backup/boot_stock.img back to BOOT
 #   scripts/flash.sh logs                 pull the boot log (CACHE partition) with get_logs.sh
+#   scripts/flash.sh gpt                  print the partition table (start sectors, for storage.shrink in device.json)
 #
-# The phone must be in recovery with adb working. Partition names come from devices/dream2lte/device.json.
+# The phone must be in recovery with adb working. Partition names come from devices/$DEVICE/device.json.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 CMD=${1:-help}; OUT=${2:-$REPO/out}
-BK="$REPO/backup"
+DEVICE=${DEVICE:-dream2lte}
+BK="$REPO/backup"; [ "$DEVICE" = dream2lte ] || BK="$REPO/backup/$DEVICE"
 die() { echo "error: $*" >&2; exit 1; }
 [ "$CMD" = help ] || command -v adb >/dev/null || die "adb not found"
-dev() { python3 -I -c "import sys; sys.path.insert(0, '$REPO'); from lib.device import Device; d = Device('dream2lte'); print(d.$1)"; }
+dev() { python3 -I -c "import sys; sys.path.insert(0, '$REPO'); from lib.device import Device; d = Device('$DEVICE'); print(d.$1)"; }
 MODE=$(dev storage_mode); HOST=$(dev host_partition); BOOT=$(dev "part_name('boot')")
 part() { adb shell "ls /dev/block/by-name/$1 /dev/block/bootdevice/by-name/$1 /dev/block/platform/*/by-name/$1 2>/dev/null | head -n 1" | tr -d '\r'; }
-need_recovery() { adb wait-for-recovery; [ -n "$(part "$BOOT")" ] || die "partition $BOOT not found: is this the S8+ in recovery?"; }
+need_recovery() {
+  adb wait-for-recovery; [ -n "$(part "$BOOT")" ] || die "partition $BOOT not found: is this the phone in recovery?"
+  local want bl; want=$(dev "data.get('bootloader_prefix', 'G955')"); bl=$(adb shell getprop ro.boot.bootloader | tr -d '\r')
+  case "$bl" in "$want"*) ;; *) die "DEVICE=$DEVICE expects a $want bootloader, the phone has '$bl' (set DEVICE=...)";; esac
+}
 
 case "$CMD" in
   backup)
@@ -103,8 +110,14 @@ case "$CMD" in
     adb push "$BK/boot_stock.img" /tmp/boot_stock.img
     adb shell "dd if=/tmp/boot_stock.img of=$(part "$BOOT") bs=4096 && sync" && echo "stock boot restored"
     ;;
+  gpt)
+    need_recovery
+    GPT="$REPO/prebuilt/repart/hmos-gpt"; [ -f "$GPT" ] || die "$GPT missing: run build/build_repart.sh"
+    U=$(part "$(dev "part_name('userdata')")"); DISK=$(adb shell "readlink -f $U" | tr -d '\r' | sed 's/[0-9]*$//')
+    adb push "$GPT" /tmp/hmos-gpt >/dev/null && adb shell chmod 755 /tmp/hmos-gpt && adb shell /tmp/hmos-gpt "$DISK" show
+    ;;
   logs)
     need_recovery; bash "$OUT/get_logs.sh"
     ;;
-  *) sed -n 2,14p "$0";;
+  *) sed -n 2,16p "$0";;
 esac

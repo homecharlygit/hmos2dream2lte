@@ -220,14 +220,26 @@ def write(out, parts, dev):
             os.unlink(os.path.join(fdir, f))
     common = dict(TITLE=dev.title, DEVICE=dev.name, BOOTLOADER=dev.data.get("bootloader_prefix", "G955"))
 
-    # repartition zip
+    # repartition zip (only once the layout it acts on is known)
     path = os.path.join(fdir, "hmos-repartition-%s.zip" % dev.name)
+    if dev.shrink.get("start") is None:
+        info("no repartition zip: storage.shrink.start is not set in devices/%s/device.json "
+             "(DEVICE=%s scripts/flash.sh gpt shows it)" % (dev.name, dev.name))
+    else:
+        _repart_zip(path, dev, common)
+    _install_zips(out, fdir, parts, dev, common)
+
+
+def _repart_zip(path, dev, common):
     z = _Zip(path)
     off, cnt, _ = z.add_aligned("hmos-gpt", HMOS_GPT, 0, os.path.getsize(HMOS_GPT))
     z.add_bytes("README.txt", ("Repartitions the %s for HarmonyOS (hmos2dream2lte). Arguments: %s\n"
                                % (dev.title, " ".join(dev.gpt_args()))).encode())
     z.close(_fill(COMMON + REPART, GPT_OFF=off, GPT_CNT=cnt, ARGS=" ".join(dev.gpt_args()),
                   NEWPARTS=", ".join(dev.image_partition(p) for p in dev.part_sizes), **common))
+
+
+def _install_zips(out, fdir, parts, dev, common):
 
     # install zips: chunks packed in order, boot.img in the last one
     chunks = []
@@ -268,4 +280,5 @@ def write(out, parts, dev):
                       CHECKPART=dev.image_partition("system"), **kw, **common))
         if os.path.getsize(path) > ZIP_FILE_MAX:
             die("%s is 4 GiB or larger" % path)
-    info("flashable/: hmos-repartition-%s.zip, HarmonyOS-%s-%s-1..%dof%d.zip" % (dev.name, dev.name, build, n, n))
+    rp = "hmos-repartition-%s.zip, " % dev.name if os.path.exists(os.path.join(fdir, "hmos-repartition-%s.zip" % dev.name)) else ""
+    info("flashable/: %sHarmonyOS-%s-%s-1..%dof%d.zip" % (rp, dev.name, build, n, n))

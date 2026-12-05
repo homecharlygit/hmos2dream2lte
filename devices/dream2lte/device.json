@@ -55,5 +55,6 @@
   "stock_vendor": "backup/VENDOR_stock.img",
   "wifi_nvram": "nvram.txt_r02j_b0",
   "bt_hcd": "bcm4361B0_semco.hcd",
-  "_note_firmware": "stock_vendor: dump of the phone's VENDOR partition (EROFS), source of the WiFi/BT/audio/MFC firmware (patch 30). wifi_nvram/bt_hcd depend on the WiFi module: WIFI in /efs/FactoryApp/HwPartInform (semco_sem_r02j_e32_b0 on the unit used here)"
+  "_note_firmware": "stock_vendor: dump of the phone's VENDOR partition (EROFS), source of the WiFi/BT/audio/MFC firmware (patch 30). wifi_nvram/bt_hcd depend on the WiFi module: WIFI in /efs/FactoryApp/HwPartInform (semco_sem_r02j_e32_b0 on the unit used here)",
+  "dtb": "exynos8895-dream2lte"
 }

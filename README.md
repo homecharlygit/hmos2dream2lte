@@ -10,6 +10,11 @@ Forked from [MaddisHere/hmos2star2lte](https://github.com/MaddisHere/hmos2star2l
 This is an early prototype. It boots to the lock screen and the launcher, but it is not stable and is not a daily
 driver. Keep TWRP and a backup of your stock firmware.
 
+**Galaxy S8 (SM-G950F, dreamlte): untested.** The S8 shares the S8+ board, so it reuses everything with its own
+device tree (`exynos8895-dreamlte.dts` includes the S8+ one). The overrides cover the S6SY761 touchscreen, a 3000 mAh
+battery, the haptic period and the panel size. Build with `DEVICE=dreamlte` / `--device dreamlte`, see
+docs/BUILD_AND_FLASH.md, "Galaxy S8".
+
 ## Status
 
 | Feature | Status |

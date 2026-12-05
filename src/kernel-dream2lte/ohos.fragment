@@ -190,3 +190,4 @@ CONFIG_ZRAM_DEF_COMP_LZ4=y
 # vibrator: MAX77865 haptic as /sys/class/leds/vibrator (transient trigger), what the vibrator HDI drives
 CONFIG_LEDS_MAX77865_HAPTIC=y
 CONFIG_LEDS_TRIGGER_TRANSIENT=y
+CONFIG_TOUCHSCREEN_S6SY761=y

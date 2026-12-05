@@ -60,6 +60,10 @@ class Device:
 
     def gpt_args(self):
         """hmos-gpt check/apply arguments: <LAST>:<START> NAME:MiB ..."""
+        if self.shrink.get("start") is None:
+            die("devices/%s/device.json: storage.shrink.start is not set. Read the first sector of %s with "
+                "DEVICE=%s scripts/flash.sh gpt (phone in TWRP) and fill it in"
+                % (self.name, self.shrink["name"], self.name))
         return ["%s:%d" % (self.shrink["name"], self.shrink["start"])] + \
                ["%s:%d" % (self.image_partition(p), mib) for p, mib in self.part_sizes.items()]
 

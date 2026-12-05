@@ -50,13 +50,23 @@ file fit depends on the WiFi module of your unit (`WIFI` in `/efs/FactoryApp/HwP
 `bt_hcd` in `devices/dream2lte/device.json` if yours is not semco r02j.
 `backup/` holds your IMEI and MAC addresses (EFS): never publish it.
 
-**Where the images go:** SYSTEM (about 6.3 GB) is too small for the roughly 11 GB of images, so they are stored as
-files in **USERDATA** (`hmosimg/`), which HarmonyOS also uses as `/data`. hmos-preinit mounts USERDATA read-write
-(`hmos.imghostrw=1`) to attach the images. init's later `/data` mount then shares that mount, so `/data` gets no
-fsck at boot. No repartitioning is needed.
+**Where the images go:** SYSTEM (about 6.3 GB) is too small for the roughly 9 GB of images. The default layout
+(`storage.mode: "partitions"` in `devices/dream2lte/device.json`) carves six partitions out of the end of
+**USERDATA**: HMOS_SYSTEM 5120 MiB, HMOS_SYS_PROD 2816, HMOS_VENDOR 1280, HMOS_CHIP_PROD 1024, HMOS_CUST 256 and
+HMOS_PATCH 128, about 10.4 GiB in all. USERDATA keeps its start sector and shrinks from about 51 GB to 41 GB.
+Nothing else moves. hmos-preinit finds the partitions by GPT name (`hmos.partprefix=HMOS_`).
 
-The clean install **formats USERDATA and erases all user data**, so copy off anything you want to keep first.
-SYSTEM is not touched. Keep the stock firmware for your model so you can go back with Odin.
+The repartition is done by `src/repart/hmos-gpt.c`, a small static GPT editor (TWRP has no sgdisk). It only acts
+when the last partition is USERDATA starting at sector 2357888 (4 KiB sectors), the layout of the unit this was
+made on. On any other layout it changes nothing. It rewrites the primary and backup GPT with fresh CRCs and saves
+the old table to `/cache/hmos-gpt-backup.bin` first. If the partitions already exist, it does nothing.
+
+The old layout (`storage.mode: "loop"`: image files in `USERDATA/hmosimg`, loop-mounted by hmos-preinit) still
+works for phones that are not repartitioned. See `_note_loop` in device.json.
+
+After the repartition, USERDATA has to be formatted once, which **erases all user data**. Copy off anything you
+want to keep first. SYSTEM is not touched. Keep the stock firmware for your model: Odin with the stock PIT puts the
+original partition table back.
 
 ## 3. Build the images (`scripts/build_rom.sh`)
 
@@ -76,15 +86,39 @@ Patches `10-display-drm` and `11-gpu-mesa` need libraries you build separately:
 
 ## 4. Flash
 
+**With TWRP only (no PC needed after copying the zips).** `out/flashable/` holds:
+- `hmos-repartition-dream2lte.zip`: adds the HMOS_* partitions (once per phone).
+- `HarmonyOS-dream2lte-<build>-<i>of<n>.zip`: writes the images (in parts below 4 GiB, no zip64 since TWRP here cannot read it, and they fit on
+  FAT32), and the last part writes boot.img. Every chunk is checked with md5 after writing. The zips never touch
+  /data.
+
+First time:
+1. Flash `hmos-repartition-dream2lte.zip`, then keep a copy of the old table on the PC:
+   `adb pull /cache/hmos-gpt-backup.bin`.
+2. Reboot > Recovery. The kernel only sees the new partitions after a reboot.
+3. Wipe > Format Data, type yes. USERDATA is smaller now, so its old file system is invalid.
+4. Copy the HarmonyOS zips to the phone (MTP or `adb push`) and flash all parts in order, in one recovery session.
+   TWRP can queue them.
+5. Reboot.
+
+Later builds: flash only the HarmonyOS zips. User data is kept.
+
+**From the PC over adb:**
+
 ```
-scripts/flash.sh check         # do the images fit in USERDATA, does boot.img fit in BOOT?
-scripts/flash.sh install       # first time: formats USERDATA (asks for YES), pushes the images, writes BOOT
-# then reboot. Do NOT use TWRP's Wipe -> Format Data: it deletes the images.
+scripts/flash.sh repartition   # once: same as the repartition zip (asks for YES, saves backup/gpt_before_hmos.bin)
+adb reboot recovery
+scripts/flash.sh check         # does every image fit its HMOS_* partition, does boot.img fit BOOT?
+scripts/flash.sh install       # formats USERDATA (asks for YES), writes the images and BOOT
 ```
 
-Later builds: `scripts/flash.sh update` writes the images and boot.img without formatting anything, and
-`scripts/flash.sh boot` writes only boot.img (new kernel or ramdisk). To go back to the stock kernel, run
-`scripts/flash.sh restore-boot`.
+`install` pushes each image to a staging folder on USERDATA, dd's it to its partition and compares md5. Later
+builds: `scripts/flash.sh update` does the same without formatting, and `scripts/flash.sh boot` writes only
+boot.img. To go back to the stock kernel, run `scripts/flash.sh restore-boot`.
+
+Undo the repartition before installing:
+`adb push backup/gpt_before_hmos.bin /tmp/ && adb shell /cache/hmos-gpt /dev/block/sda restore /tmp/gpt_before_hmos.bin`,
+reboot to recovery, then Format Data.
 
 ## 5. First boot and logs
 
@@ -103,7 +137,7 @@ scripts/flash.sh logs          # runs out/get_logs.sh, files appear in ./logs/
 
 What to look for:
 - In the CACHE log: `starting (HarmonyOS userspace, stage 1)`, `images from ... (ext4)`, and one
-  `mapped <name> -> /dev/block/loopN` line per image.
+  `mapped <name> -> /dev/block/sdaNN (HMOS_<NAME>)` line per partition (`/dev/block/loopN` in the loop layout).
 - `/sys/fs/pstore`: the kernel log of the previous boot, for a panic or a reset.
 
 Quick fixes

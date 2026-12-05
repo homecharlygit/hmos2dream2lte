@@ -1,4 +1,4 @@
-From 52167693189cb93b24869286f25b6619c4f79e39 Mon Sep 17 00:00:00 2001
+From f05c6018225728e6b2065d776c53942ad47be4db Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -50,6 +50,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/ohos/uname.c                          |  33 ++
  drivers/pmdomain/samsung/exynos-pm-domains.c  |   4 +
  drivers/power/supply/max17042_battery.c       |  14 +-
+ drivers/power/supply/max77865_charger.c       |  53 +++
  drivers/tty/sysrq.c                           |  12 +
  fs/Makefile                                   |   1 +
  fs/fs_struct.c                                |  10 +
@@ -66,7 +67,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 43 files changed, 1777 insertions(+), 6 deletions(-)
+ 44 files changed, 1830 insertions(+), 6 deletions(-)
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
@@ -1864,6 +1865,93 @@ index 505a68c26..b28c68184 100644
  	.type		= POWER_SUPPLY_TYPE_BATTERY,
  	.get_property	= max17042_get_property,
  	.set_property	= max17042_set_property,
+diff --git a/drivers/power/supply/max77865_charger.c b/drivers/power/supply/max77865_charger.c
+index 0893fccd0..6737eafea 100644
+--- a/drivers/power/supply/max77865_charger.c
++++ b/drivers/power/supply/max77865_charger.c
+@@ -32,6 +32,7 @@
+ #include <linux/moduleparam.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
++#include <linux/pm_wakeup.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/driver.h>
+@@ -173,8 +174,48 @@ struct max77865_charger {
+ 	enum max77865_qc_state qc;
+ 	/* polls in a row that saw a DCP, to give USB PD time to come first */
+ 	unsigned int dcp_polls;
++#ifdef CONFIG_OHOS
++	/* held while a USB host (SDP/CDP) is connected */
++	struct wakeup_source *usb_ws;
++	bool usb_host;
++#endif
+ };
+ 
++#ifdef CONFIG_OHOS
++/*
++ * HarmonyOS suspends (s2idle) about a second after the screen goes off and
++ * holds no lock for the USB gadget, so hdc dropped as soon as the phone idled.
++ * Like the wakelock Android gadget drivers take while a host is attached, stay
++ * awake while a computer (SDP/CDP) is connected. Plain chargers (DCP, PD, QC)
++ * still let the phone sleep.
++ */
++static bool stay_awake_on_usb_host = true;
++module_param(stay_awake_on_usb_host, bool, 0644);
++
++static void max77865_charger_usb_host(struct max77865_charger *chg, bool online,
++				      enum power_supply_usb_type type)
++{
++	bool host = online && READ_ONCE(stay_awake_on_usb_host) &&
++		    (type == POWER_SUPPLY_USB_TYPE_SDP ||
++		     type == POWER_SUPPLY_USB_TYPE_CDP);
++
++	if (!chg->usb_ws || host == chg->usb_host)
++		return;
++	chg->usb_host = host;
++	if (host)
++		__pm_stay_awake(chg->usb_ws);
++	else
++		__pm_relax(chg->usb_ws);
++	dev_info(chg->dev, "USB host %s: %s suspend\n",
++		 host ? "connected" : "gone", host ? "holding off" : "allowing");
++}
++
++static void max77865_charger_ws_unregister(void *data)
++{
++	wakeup_source_unregister(data);
++}
++#endif
++
+ static const struct regmap_config max77865_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+@@ -604,6 +645,9 @@ static void max77865_charger_poll(struct work_struct *work)
+ 		  src_uv != chg->src_uv || src_ua != chg->src_ua;
+ 	chg->usb_type = usb_type;
+ 	chg->online = online;
++#ifdef CONFIG_OHOS
++	max77865_charger_usb_host(chg, online, usb_type);
++#endif
+ 	chg->src_type = src_type;
+ 	chg->src_uv = src_uv;
+ 	chg->src_ua = src_ua;
+@@ -1047,6 +1091,15 @@ static int max77865_charger_probe(struct i2c_client *client)
+ 		return dev_err_probe(dev, PTR_ERR(rdev),
+ 				     "failed to register the OTG regulator\n");
+ 
++#ifdef CONFIG_OHOS
++	chg->usb_ws = wakeup_source_register(dev, "max77865-usb-host");
++	if (chg->usb_ws) {
++		ret = devm_add_action_or_reset(dev, max77865_charger_ws_unregister,
++					       chg->usb_ws);
++		if (ret)
++			return ret;
++	}
++#endif
+ 	ret = devm_add_action_or_reset(dev, max77865_charger_stop_poll, chg);
+ 	if (ret)
+ 		return ret;
 diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
 index c2e4b31b6..89e5a1c34 100644
 --- a/drivers/tty/sysrq.c

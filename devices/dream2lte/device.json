@@ -2,23 +2,36 @@
   "name": "dream2lte",
   "title": "Samsung Galaxy S8+ (SM-G955F, Exynos 8895)",
   "hardware": "samsungexynos8895",
+  "bootloader_prefix": "G955",
+  "_note_bootloader": "Start of ro.boot.bootloader (S-Boot version, e.g. G955FXXU...): the TWRP zips refuse other models.",
   "_note": "Partition names (GPT labels) as on the stock S8+: BOOT=sda7, SYSTEM, VENDOR, CACHE, HIDDEN, EFS, USERDATA=sda27 (sda28 on some units). Check with ls -l /dev/block/by-name in TWRP. No super partition.",
   "storage": {
-    "mode": "loop",
+    "mode": "partitions",
     "fs": "ext4",
-    "host_partition": "USERDATA",
-    "host_fs": "ext4",
-    "dir": "hmosimg",
+    "prefix": "HMOS_",
+    "shrink": {
+      "name": "USERDATA",
+      "start": 2357888
+    },
+    "sizes_mib": {
+      "system": 5120,
+      "sys_prod": 2816,
+      "vendor": 1280,
+      "chip_prod": 1024,
+      "cust": 256,
+      "patch": 128
+    },
     "headroom_pct": 8,
     "slack_mb": 64,
-    "_note": "The images (~11 GB) are files in USERDATA/hmosimg, next to HarmonyOS's own /data (SYSTEM is only ~6.3 GB). hmos-preinit mounts USERDATA read-write (hmos.imghostrw=1), attaches the images as loop devices, and init's later /data mount reuses that superblock; /data therefore gets no fsck. Never use TWRP's Format Data: it deletes the images (flash.sh install formats USERDATA itself). The mainline kernel has EROFS, so fs=erofs also works (smaller images, no conversion) if mkfs.erofs is available."
+    "_note": "Repartitioned layout: the end of USERDATA (sectors of 4 KiB, USERDATA starts at 2357888 on this unit) becomes HMOS_SYSTEM, HMOS_SYS_PROD, HMOS_VENDOR, HMOS_CHIP_PROD, HMOS_CUST and HMOS_PATCH (sizes_mib, 1 MiB aligned, ~10.4 GiB); USERDATA keeps its start and shrinks to ~41 GB, so it must be formatted once afterwards. Done by the repartition TWRP zip (out_*/flashable/, src/repart/hmos-gpt.c; it refuses any other layout and saves the old GPT to /cache and /tmp). hmos-preinit finds the partitions by GPT name (hmos.partprefix). The images are written raw (dd) and may be smaller than their partition.",
+    "_note_loop": "Old layout (mode loop): host_partition USERDATA, host_fs ext4, dir hmosimg: the images as files in USERDATA/hmosimg, loop-mounted by hmos-preinit (hmos.imgpart). Still supported for phones that are not repartitioned."
   },
   "partitions": {
     "boot": "BOOT",
     "userdata": {
       "name": "USERDATA",
       "fs": "ext4",
-      "_note": "Holds the images too (storage.host_partition). install_clean.sh formats it as ext4 once: the stock data is encrypted with keys in Samsung's TEE, which mainline cannot reach."
+      "_note": "HarmonyOS /data. The images used to live here too (mode loop); with mode partitions it is only /data and is formatted once after the repartition (the stock data is encrypted with keys in Samsung's TEE anyway)."
     },
     "cache": {
       "name": "CACHE",

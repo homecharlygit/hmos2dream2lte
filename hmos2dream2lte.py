@@ -147,8 +147,13 @@ def main():
 
     step("Done in %d min: %s" % ((time.time() - t0) / 60, out))
     size = sum(os.path.getsize(os.path.join(out, f)) for f in os.listdir(out) if f.endswith(".img"))
-    info("%s of images (host partition %s must be larger)." % (human(size), dev.host_partition))
-    info("First time on this phone: install_clean.sh (formats %s). Later builds: update_keep_data.sh" % dev.host_partition)
+    if dev.storage_mode == "partitions":
+        info("%s of images, written to the %s* partitions." % (human(size), dev.part_prefix))
+        info("Not repartitioned yet: flashable/hmos-repartition-%s.zip in TWRP, reboot to recovery, Format Data." % dev.name)
+        info("Then flashable/HarmonyOS-*.zip in TWRP (all parts, in order), or install_clean.sh / update_keep_data.sh over adb.")
+    else:
+        info("%s of images (host partition %s must be larger)." % (human(size), dev.host_partition))
+        info("First time on this phone: install_clean.sh (formats %s). Later builds: update_keep_data.sh" % dev.host_partition)
     return 0
 
 

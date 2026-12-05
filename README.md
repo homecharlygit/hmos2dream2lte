@@ -42,9 +42,11 @@ See [docs/PORTING_STATUS.md](docs/PORTING_STATUS.md) for the details of each par
   release override, a touchscreen resume fix, bring-up switches). S-Boot starts it through the dream2lte boot shim
   (`kernel-out/shim.bin`). The command line is built into the kernel (`kernel_cmdline` in
   `devices/dream2lte/device.json`).
-- **Images**: the HarmonyOS partitions are ext4 image files in `USERDATA/hmosimg/`. `hmos-preinit` (the ramdisk's
-  `/init`) loop-mounts them, sets up zram and starts HarmonyOS init. USERDATA is also HarmonyOS's `/data`. SYSTEM
-  (6.3 GB) is too small for the images, so it is not used.
+- **Images**: the HarmonyOS partitions are ext4 images written to their own GPT partitions (HMOS_SYSTEM,
+  HMOS_VENDOR, ...), which are carved out of the end of USERDATA by `src/repart/hmos-gpt.c`. `hmos-preinit` (the
+  ramdisk's `/init`) finds them by name, sets up zram and starts HarmonyOS init. SYSTEM (6.3 GB) is too small for
+  the images, so it is not used. The older layout, with image files in `USERDATA/hmosimg/` loop-mounted at boot,
+  still works (`storage.mode: "loop"`).
 - **Display**: a DRM/KMS composer on exynos-drm (`/dev/dri/card0`) and a buffer allocator that gives scanout buffers
   physically contiguous memory (the DECON has no IOMMU) and everything else dma-buf system heap memory (patch
   `10-display-drm`).
@@ -77,16 +79,30 @@ plus `install_clean.sh`, `update_keep_data.sh` and `get_logs.sh`.
 
 ## Flashing
 
-The images (about 9 GB) go into **USERDATA** (`hmosimg/`). The first install formats USERDATA and **erases all user
-data**. After that, **never use TWRP's Wipe -> Format Data**: it deletes the images too. SYSTEM is not touched.
+The images (about 9 GB) go into six HMOS_* partitions at the end of USERDATA (about 10.4 GiB in all; USERDATA
+shrinks from 51 to 41 GB). Setting them up formats USERDATA once and **erases all user data**. SYSTEM is not
+touched.
+
+With TWRP only, using `out/flashable/`:
+1. Flash `hmos-repartition-dream2lte.zip` (once). It saves the old table to `/cache/hmos-gpt-backup.bin`.
+2. Reboot > Recovery.
+3. Wipe > Format Data.
+4. Flash `HarmonyOS-dream2lte-<build>-1ofN.zip` ... `NofN.zip`, in order.
+
+Later builds need only step 4.
+
+From the PC (adb):
 
 ```
-scripts/flash.sh check         # do the images fit, does boot.img fit in BOOT?
-scripts/flash.sh install       # first time: formats USERDATA (asks for YES), pushes the images, writes BOOT
+scripts/flash.sh repartition   # once, then: adb reboot recovery
+scripts/flash.sh check         # does every image fit its partition, does boot.img fit in BOOT?
+scripts/flash.sh install       # first time: formats USERDATA (asks for YES), writes the images and BOOT
 scripts/flash.sh update        # later builds: replaces the images and boot.img, keeps your data
 scripts/flash.sh boot          # only boot.img
 scripts/flash.sh restore-boot  # back to the stock kernel
 ```
+
+Details and how to undo it: docs/BUILD_AND_FLASH.md, section 4.
 
 TWRP on the S8+ has no `/dev/block/by-name`, so the scripts use `/dev/block/platform/11120000.ufs/by-name/`. The boot
 shim is built with `DEV_RECOVERY=1`, so a crash or reset of the new kernel lands in TWRP.

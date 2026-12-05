@@ -30,10 +30,11 @@ cd "$REPO"
 if true; then   # always rebuild: it takes seconds and a stale init is hard to notice
   command -v aarch64-linux-gnu-gcc >/dev/null || die "aarch64-linux-gnu-gcc missing (apt install gcc-aarch64-linux-gnu)"
   echo "==> building hmos-preinit"; bash build/build_preinit.sh
+  echo "==> building hmos-gpt (repartition tool)"; bash build/build_repart.sh
 fi
 
 echo "==> building images"
 python3 hmos2dream2lte.py --ota "$OTA" --kernel kernel-out/shim.bin \
     --stock-boot "$STOCK" --out "$OUT" "${EXTRA[@]}"
 echo
-echo "Output in $OUT. Next: scripts/flash.sh backup, then scripts/flash.sh install"
+echo "Output in $OUT (TWRP zips in $OUT/flashable). Next: scripts/flash.sh backup, then repartition + install"

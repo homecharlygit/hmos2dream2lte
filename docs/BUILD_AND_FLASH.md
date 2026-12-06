@@ -44,8 +44,19 @@ scripts/flash.sh backup        # boot_stock.img (+ EFS, PERSISTENT, VENDOR_stock
 ```
 
 `backup/boot_stock.img` is needed in step 3, because S-Boot requires the Samsung DTBH table that it contains.
-`backup/VENDOR_stock.img` (the stock VENDOR partition) is where patch `30-modules-firmware` takes the WiFi, Bluetooth,
-audio and video decoder firmware from: Samsung's firmware is not redistributable. Which WiFi NVRAM and Bluetooth patch
+`backup/VENDOR_stock.img` is where patch `30-modules-firmware` takes the WiFi, Bluetooth, audio and video decoder
+firmware from.
+
+Without a phone backup, take both from the
+[dream2lte-bases-1 release](https://github.com/homecharlygit/hmos2dream2lte/releases/tag/dream2lte-bases-1) (S8+ only).
+They are the images this project was built with: a boot image based on ivanmeler's LineageOS 20, with the kernel
+blanked out so only the header and DTBH table are left, and hlong's EROFS vendor (the one EclipseROM uses):
+
+```
+cp boot-base-dream2lte.img backup/boot_stock.img
+cp vendor-hlong-dream2lte.img backup/VENDOR_stock.img
+```
+ Which WiFi NVRAM and Bluetooth patch
 file fit depends on the WiFi module of your unit (`WIFI` in `/efs/FactoryApp/HwPartInform`); set `wifi_nvram` and
 `bt_hcd` in `devices/dream2lte/device.json` if yours is not semco r02j.
 `backup/` holds your IMEI and MAC addresses (EFS): never publish it.

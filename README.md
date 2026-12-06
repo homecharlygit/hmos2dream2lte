@@ -67,6 +67,7 @@ firmware is not redistributable, so it is never shipped here: the build takes it
 ```
 tools/fetch_tools.sh                          # erofs tools (reads the OTA)
 scripts/flash.sh backup                       # phone in TWRP: stock BOOT, EFS, PERSISTENT, VENDOR -> backup/
+#   (or boot_stock.img + VENDOR_stock.img from the dream2lte-bases-1 release, see docs/BUILD_AND_FLASH.md)
 scripts/build_kernel.sh                       # kernel + modules -> kernel-out/   (needs the ACPM DVFS firmware)
 build/build_display.sh                        # display composer + allocator (needs the OTA sysroot + OH sources)
 build/build_ohos.sh                           # audio HAL, Bluetooth library, ...
@@ -120,3 +121,5 @@ scripts/flash.sh logs          # runs out/get_logs.sh, files appear in out/logs_
 - tsryzenstech (hmos2sweet)
 - duhansysl, MaddisHere (hmos2star2lte)
 - proshiv85-byte (dream2lte-mainline: kernel, boot shim, Mesa G71 fix, hardware notes)
+- hlong (vendor image, from EclipseROM)
+- ivanmeler (LineageOS 20 for dream2lte: the boot image whose header and DTBH table are used)

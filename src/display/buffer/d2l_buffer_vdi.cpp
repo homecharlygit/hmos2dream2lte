@@ -26,6 +26,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <linux/dma-buf.h>
 
 #include "idisplay_buffer_vdi.h"
@@ -157,6 +158,19 @@ int HeapAllocFd(size_t len)
     return static_cast<int>(a.fd);
 }
 
+/*
+ * uid of the process asking for the buffer (traced only). allocator_host serves AllocMem on an IPC thread, so
+ * IPCSkeleton::GetCallingUid() is the client. It is render_service (1003) for every window: the buffer queues live
+ * there. -1 if unavailable.
+ */
+
+int CallerUid()
+{
+    using Fn = int (*)();
+    static Fn fn = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, "_ZN4OHOS11IPCSkeleton13GetCallingUidEv"));
+    return fn != nullptr ? fn() : -1;
+}
+
 int CardFd()
 {
     static int fd = -1;
@@ -222,8 +236,11 @@ public:
         /* only the composer target is scanned out (one DECON plane, everything client-composed) */
         /* render_service's client target is not always flagged MEM_FB: it carries HW_COMPOSER and is full screen.
          * exynos-drm refuses non-contiguous memory for a framebuffer (AddFB2 -> EINVAL), so those go to CMA;
-         * smaller composer candidates stay on the heap (everything is client-composed, CMA is only 256 MB). */
+         * smaller composer candidates stay on the heap (everything is client-composed, CMA is only 256 MB).
+         * render_service allocates every window's buffers with this same usage, so the pool can still run out: the
+         * composer then shows such a frame through a copy into buffers it reserved (hdi_drm_layer.cpp). */
         bool fullScreen = info.width >= PANEL_W && info.height >= PANEL_H;
+        int caller = CallerUid(); /* for the trace */
         bool scanout = fi.bitsPerPixel == 32 && fi.heightNum == fi.heightDen &&
             ((info.usage & HBM_USE_MEM_FB) != 0 || ((info.usage & HBM_USE_HW_COMPOSER) != 0 && fullScreen));
         if (scanout) {
@@ -260,8 +277,8 @@ public:
         static int traced;
         if (scanout || traced < 40) {
             traced++;
-            KTrace("alloc %ux%u fmt %u usage 0x%llx -> %s fd %d stride %u size %zu", info.width, info.height,
-                info.format, (unsigned long long)info.usage, scanout ? "cma" : "heap", dmaFd, pitch, size);
+            KTrace("alloc %ux%u fmt %u usage 0x%llx uid %d -> %s fd %d stride %u size %zu", info.width, info.height,
+                info.format, (unsigned long long)info.usage, caller, scanout ? "cma" : "heap", dmaFd, pitch, size);
         }
         SLOGI("alloc %{public}ux%{public}u fmt %{public}u usage 0x%{public}llx -> %{public}s fd %{public}d "
             "stride %{public}u size %{public}llu", info.width, info.height, info.format,

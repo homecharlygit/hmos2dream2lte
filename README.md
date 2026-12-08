@@ -128,7 +128,7 @@ scripts/flash.sh logs          # runs out/get_logs.sh, files appear in out/logs_
 - tsryzenstech (hmos2sweet)
 - duhansysl, MaddisHere (hmos2star2lte)
 - proshiv85-byte (dream2lte-mainline: kernel, boot shim, Mesa G71 fix, hardware notes)
-- hlong (vendor image, from EclipseROM)
+- hlong (vendor image, from UN1CA)
 - ivanmeler (LineageOS 20 for dream2lte: the boot image whose header and DTBH table are used)
 - WollyDev24 (S2MPB02 torch LED driver)
 - OpenHarmony (kernel_linux_common_modules qos_auth: thread QoS and authority control, GPL-2.0)

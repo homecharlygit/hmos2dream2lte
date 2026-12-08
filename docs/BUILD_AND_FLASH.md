@@ -50,7 +50,7 @@ firmware from.
 Without a phone backup, take both from the
 [dream2lte-bases-1 release](https://github.com/homecharlygit/hmos2dream2lte/releases/tag/dream2lte-bases-1) (S8+ only).
 They are the images this project was built with: a boot image based on ivanmeler's LineageOS 20, with the kernel
-blanked out so only the header and DTBH table are left, and hlong's EROFS vendor (the one EclipseROM uses):
+blanked out so only the header and DTBH table are left, and hlong's EROFS vendor (from UN1CA):
 
 ```
 cp boot-base-dream2lte.img backup/boot_stock.img

@@ -1,0 +1,18 @@
+diff --git a/src/mesa/state_tracker/st_extensions.c b/src/mesa/state_tracker/st_extensions.c
+index 97860d3..c442ced 100644
+--- a/src/mesa/state_tracker/st_extensions.c
++++ b/src/mesa/state_tracker/st_extensions.c
+@@ -1783,6 +1783,13 @@ void st_init_extensions(struct pipe_screen *screen,
+ 
+    consts->NoPrimitiveBoundingBoxOutput = true;
+ 
++   /* HarmonyOS Skia (render_service) only uploads ASTC textures when GL_OES_texture_compression_astc
++    * is listed. Expose it when 2D ASTC LDR+HDR and sliced 3D work: the 3D block formats it adds are
++    * refused at upload, which Skia never does. */
++   extensions->OES_texture_compression_astc =
++      extensions->KHR_texture_compression_astc_hdr &&
++      extensions->KHR_texture_compression_astc_sliced_3d;
++
+    extensions->ANDROID_extension_pack_es31a =
+       consts->Program[MESA_SHADER_FRAGMENT].MaxImageUniforms &&
+       extensions->KHR_texture_compression_astc_ldr &&

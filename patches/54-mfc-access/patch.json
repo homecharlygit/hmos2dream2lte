@@ -1,0 +1,20 @@
+{
+  "name": "MFC video codec nodes for codec_host",
+  "default": true,
+  "description": "HarmonyOS's ueventd gives /dev/video* to camera_host (0660), so codec_host (uid 3031), which will load the V4L2-backed OMX core, cannot open the Exynos MFC decoder/encoder. Hand them to codec_host. Mode 0666 while the OMX core is developed (mfc_dectest runs from the hdc shell); tighten to 0660 once it works.",
+  "init": {
+    "jobs": [
+      {
+        "name": "param:bootevent.boot.completed=true",
+        "condition": "bootevent.boot.completed=true",
+        "cmds": [
+          "chown codec_host codec_host /dev/video0",
+          "chown codec_host codec_host /dev/video1",
+          "chmod 0666 /dev/video0",
+          "chmod 0666 /dev/video1"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

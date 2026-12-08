@@ -68,6 +68,8 @@ elif ! patch -p1 -R --dry-run < "$PATCH/0003-pan-bi-fix-derivatives-on-Mali-G71.
 fi
 # dma-buf import in the sw winsys: no leak, honour the exporter pitch
 patch -p1 -N --dry-run < "$PATCH/0002-sw-winsys-dmabuf-import.patch" >/dev/null 2>&1 && patch -p1 -N < "$PATCH/0002-sw-winsys-dmabuf-import.patch"
+# HarmonyOS Skia needs GL_OES_texture_compression_astc for ASTC thumbnails (Gallery)
+patch -p1 -N --dry-run < "$PATCH/0004-st-expose-OES-astc-for-ohos-skia.patch" >/dev/null 2>&1 && patch -p1 -N < "$PATCH/0004-st-expose-OES-astc-for-ohos-skia.patch"
 # --- native build-time tools: Mesa's CL compiler and panfrost's shader precompiler ----------------------------
 N=${MESA_NATIVE:-$WORK/mesa-native}
 if [ ! -x "$N/install/bin/panfrost_compile" ] || [ ! -x "$N/install/bin/mesa_clc" ]; then

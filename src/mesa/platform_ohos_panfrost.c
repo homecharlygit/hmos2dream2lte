@@ -83,6 +83,8 @@ ohos_get_fourcc(int native)
       return DRM_FORMAT_YUV420;
    case PIXEL_FMT_YCRCB_420_P:
       return DRM_FORMAT_YVU420;
+   case 34: /* PIXEL_FMT_RGBA_1010102 (HDR photos): R in the low bits */
+      return DRM_FORMAT_ABGR2101010;
    default:
       _eglLog(_EGL_WARNING, "ohos: unsupported native buffer format 0x%x",
               native);

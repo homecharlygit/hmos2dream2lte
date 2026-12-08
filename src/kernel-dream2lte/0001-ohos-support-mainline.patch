@@ -1,4 +1,4 @@
-From c940a0e67cb9bbacc7ce4bbefeba1cf808a4dd9e Mon Sep 17 00:00:00 2001
+From d5988c305a1c13c277a52c85dcdcecba82466989 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -27,6 +27,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 +----
  .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
  arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  16 +
+ arch/arm64/include/asm/traps.h                |   2 +
+ arch/arm64/kernel/Makefile                    |   2 +
+ arch/arm64/kernel/lse_emulate.c               | 273 ++++++
+ arch/arm64/kernel/traps.c                     |   5 +
  drivers/Kconfig                               |   6 +
  drivers/Makefile                              |   3 +
  drivers/accesstokenid/Kconfig                 |   5 +
@@ -66,7 +70,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  fs/fs_struct.c                                |  10 +
  fs/internal.h                                 |   5 +
  fs/ioctl.c                                    |  20 +
- fs/namespace.c                                |   5 +
+ fs/namespace.c                                |  18 +
  fs/ohos_fs_emu.c                              | 102 +++
  fs/proc/base.c                                |  35 +
  fs/proc/version.c                             |  10 +
@@ -85,7 +89,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 62 files changed, 4137 insertions(+), 186 deletions(-)
+ 66 files changed, 4432 insertions(+), 186 deletions(-)
+ create mode 100644 arch/arm64/kernel/lse_emulate.c
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
@@ -458,6 +463,326 @@ index cebac3e73..1c3ce3d7a 100644
  		};
  
  		pinctrl_alive: pinctrl@164b0000 {
+diff --git a/arch/arm64/include/asm/traps.h b/arch/arm64/include/asm/traps.h
+index e92e4a0e4..ed1dc24a9 100644
+--- a/arch/arm64/include/asm/traps.h
++++ b/arch/arm64/include/asm/traps.h
+@@ -22,6 +22,8 @@ try_emulate_armv8_deprecated(struct pt_regs *regs, u32 insn)
+ }
+ #endif /* CONFIG_ARMV8_DEPRECATED */
+ 
++bool try_emulate_el0_lse(struct pt_regs *regs, u32 insn);
++
+ void force_signal_inject(int signal, int code, unsigned long address, unsigned long err);
+ void arm64_notify_segfault(unsigned long addr);
+ void arm64_force_sig_fault(int signo, int code, unsigned long far, const char *str);
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index fc5d1a0c3..b7e7766a2 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -88,5 +88,7 @@ ifeq ($(CONFIG_DEBUG_EFI),y)
+ AFLAGS_head.o += -DVMLINUX_PATH="\"$(abspath vmlinux)\""
+ endif
+ 
++obj-$(CONFIG_OHOS)			+= lse_emulate.o
++
+ # for cleaning
+ subdir- += vdso vdso32
+diff --git a/arch/arm64/kernel/lse_emulate.c b/arch/arm64/kernel/lse_emulate.c
+new file mode 100644
+index 000000000..ebc97040e
+--- /dev/null
++++ b/arch/arm64/kernel/lse_emulate.c
+@@ -0,0 +1,273 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * EL0 emulation of the ARMv8.1 LSE atomics (LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}, SWP, CAS, CASP) and the
++ * ARMv8.3 LDAPR on ARMv8.0 CPUs.
++ *
++ * HarmonyOS userspace (built for Kirin, ARMv8.2) inlines these instructions in some libraries; on the Exynos 8895
++ * (Mongoose M2 + Cortex-A53, ARMv8.0) they are UNDEFINED and the process dies with SIGILL. Each trapped
++ * instruction is redone with an LDXR/STLXR compare-and-swap loop on the user address (same uaccess pattern as
++ * the futex code), which is atomic with respect to every other exclusive or emulated access to that location.
++ * Ordering: a full barrier around every emulated access (at least as strong as the acquire/release variants).
++ */
++#include <linux/kernel.h>
++#include <linux/sched.h>
++#include <linux/sched/signal.h>
++#include <linux/pid.h>
++#include <linux/uaccess.h>
++#include <linux/ratelimit.h>
++#include <asm/traps.h>
++#include <asm/ptrace.h>
++#include <asm/insn.h>
++
++#define LSE_LOOPS 128
++
++/* returns 0 (done, *cur = value found), -EAGAIN (contended, retry), -EFAULT */
++#define DEFINE_USER_CMPXCHG(name, sfx, m, type)					\
++static int name(type __user *uaddr, u64 old, u64 new, u64 *cur)		\
++{										\
++	unsigned int loops = LSE_LOOPS;					\
++	int ret = 0;								\
++	unsigned long val = 0, tmp;						\
++										\
++	uaccess_enable_privileged();						\
++	asm volatile("	prfm	pstl1strm, %[uaddr]\n"				\
++"	dmb	ish\n"								\
++"1:	ldxr" sfx "	%" m "[val], %[uaddr]\n"				\
++"	cmp	%" m "[val], %" m "[old]\n"					\
++"	b.ne	3f\n"								\
++"2:	stlxr" sfx "	%w[tmp], %" m "[new], %[uaddr]\n"			\
++"	cbz	%w[tmp], 3f\n"							\
++"	sub	%w[loops], %w[loops], %w[tmp]\n"				\
++"	cbnz	%w[loops], 1b\n"						\
++"	mov	%w[ret], %w[err]\n"						\
++"3:	dmb	ish\n"								\
++	_ASM_EXTABLE_UACCESS_ERR(1b, 3b, %w[ret])				\
++	_ASM_EXTABLE_UACCESS_ERR(2b, 3b, %w[ret])				\
++	: [ret] "+r" (ret), [val] "=&r" (val), [tmp] "=&r" (tmp),		\
++	  [uaddr] "+Q" (*uaddr), [loops] "+r" (loops)				\
++	: [old] "r" (old), [new] "r" (new), [err] "Ir" (-EAGAIN)		\
++	: "cc", "memory");							\
++	uaccess_disable_privileged();						\
++	*cur = val;								\
++	return ret;								\
++}
++
++DEFINE_USER_CMPXCHG(user_cmpxchg8, "b", "w", u8)
++DEFINE_USER_CMPXCHG(user_cmpxchg16, "h", "w", u16)
++DEFINE_USER_CMPXCHG(user_cmpxchg32, "", "w", u32)
++DEFINE_USER_CMPXCHG(user_cmpxchg64, "", "x", u64)
++
++#define DEFINE_USER_CMPXCHG_PAIR(name, m, type)				\
++static int name(type __user *uaddr, u64 o0, u64 o1, u64 n0, u64 n1,		\
++		u64 *c0, u64 *c1)						\
++{										\
++	unsigned int loops = LSE_LOOPS;					\
++	int ret = 0;								\
++	unsigned long v0 = 0, v1 = 0, tmp;					\
++										\
++	uaccess_enable_privileged();						\
++	asm volatile("	dmb	ish\n"						\
++"1:	ldxp	%" m "[v0], %" m "[v1], [%[addr]]\n"				\
++"	cmp	%" m "[v0], %" m "[o0]\n"					\
++"	ccmp	%" m "[v1], %" m "[o1], #0, eq\n"				\
++"	b.ne	3f\n"								\
++"2:	stlxp	%w[tmp], %" m "[n0], %" m "[n1], [%[addr]]\n"		\
++"	cbz	%w[tmp], 3f\n"							\
++"	sub	%w[loops], %w[loops], %w[tmp]\n"				\
++"	cbnz	%w[loops], 1b\n"						\
++"	mov	%w[ret], %w[err]\n"						\
++"3:	dmb	ish\n"								\
++	_ASM_EXTABLE_UACCESS_ERR(1b, 3b, %w[ret])				\
++	_ASM_EXTABLE_UACCESS_ERR(2b, 3b, %w[ret])				\
++	: [ret] "+r" (ret), [v0] "=&r" (v0), [v1] "=&r" (v1),			\
++	  [tmp] "=&r" (tmp), [loops] "+r" (loops)				\
++	: [addr] "r" (uaddr), [o0] "r" (o0), [o1] "r" (o1),			\
++	  [n0] "r" (n0), [n1] "r" (n1), [err] "Ir" (-EAGAIN)			\
++	: "cc", "memory");							\
++	uaccess_disable_privileged();						\
++	*c0 = v0;								\
++	*c1 = v1;								\
++	return ret;								\
++}
++
++DEFINE_USER_CMPXCHG_PAIR(user_cmpxchg_pair32, "w", u32)
++DEFINE_USER_CMPXCHG_PAIR(user_cmpxchg_pair64, "x", u64)
++
++static u64 size_mask(int size)
++{
++	return size == 3 ? ~0ULL : (1ULL << (8 << size)) - 1;
++}
++
++static s64 sext(u64 v, int size)
++{
++	int bits = 8 << size;
++
++	return bits == 64 ? (s64)v : (s64)(v << (64 - bits)) >> (64 - bits);
++}
++
++static int user_cmpxchg(unsigned long addr, int size, u64 old, u64 new, u64 *cur)
++{
++	switch (size) {
++	case 0: return user_cmpxchg8((u8 __user *)addr, old, new, cur);
++	case 1: return user_cmpxchg16((u16 __user *)addr, old, new, cur);
++	case 2: return user_cmpxchg32((u32 __user *)addr, old, new, cur);
++	default: return user_cmpxchg64((u64 __user *)addr, old, new, cur);
++	}
++}
++
++static int user_load(unsigned long addr, int size, u64 *val)
++{
++	int ret;
++
++	switch (size) {
++	case 0: { u8 v; ret = get_user(v, (u8 __user *)addr); *val = v; break; }
++	case 1: { u16 v; ret = get_user(v, (u16 __user *)addr); *val = v; break; }
++	case 2: { u32 v; ret = get_user(v, (u32 __user *)addr); *val = v; break; }
++	default: { u64 v; ret = get_user(v, (u64 __user *)addr); *val = v; break; }
++	}
++	return ret;
++}
++
++static u64 lse_op(int o3, int opc, u64 old, u64 arg, int size)
++{
++	if (o3)
++		return arg;				/* SWP */
++	switch (opc) {
++	case 0: return old + arg;			/* LDADD */
++	case 1: return old & ~arg;			/* LDCLR */
++	case 2: return old ^ arg;			/* LDEOR */
++	case 3: return old | arg;			/* LDSET */
++	case 4: return sext(old, size) > sext(arg, size) ? old : arg;	/* LDSMAX */
++	case 5: return sext(old, size) < sext(arg, size) ? old : arg;	/* LDSMIN */
++	case 6: return (old & size_mask(size)) > (arg & size_mask(size)) ? old : arg;	/* LDUMAX */
++	default: return (old & size_mask(size)) < (arg & size_mask(size)) ? old : arg;	/* LDUMIN */
++	}
++}
++
++static u64 xreg(struct pt_regs *regs, int r)
++{
++	return r == 31 ? 0 : regs->regs[r];
++}
++
++static void set_xreg(struct pt_regs *regs, int r, u64 v)
++{
++	if (r != 31)
++		regs->regs[r] = v;
++}
++
++static unsigned long base_reg(struct pt_regs *regs, int rn)
++{
++	return untagged_addr(rn == 31 ? regs->sp : regs->regs[rn]);
++}
++
++/* run one compare-and-swap step, retrying on contention; 0 or -EFAULT */
++static int cmpxchg_retry(unsigned long addr, int size, u64 old, u64 new, u64 *cur)
++{
++	int ret;
++
++	for (;;) {
++		ret = user_cmpxchg(addr, size, old & size_mask(size), new & size_mask(size), cur);
++		if (ret != -EAGAIN)
++			return ret;
++		cond_resched();
++	}
++}
++
++static bool emulate_atomic_op(struct pt_regs *regs, u32 insn, int *err)
++{
++	int size = insn >> 30, rs = (insn >> 16) & 31, rn = (insn >> 5) & 31, rt = insn & 31;
++	int o3 = (insn >> 15) & 1, opc = (insn >> 12) & 7;
++	unsigned long addr = base_reg(regs, rn);
++	u64 arg = xreg(regs, rs) & size_mask(size), old, cur;
++
++	if (o3 && opc == 4) {
++		/* LDAPR{B,H}: Rs must be 11111, A=1, R=0 */
++		if (rs != 31 || ((insn >> 22) & 3) != 2)
++			return false;
++		*err = user_load(addr, size, &old);
++		smp_mb();
++		if (!*err)
++			set_xreg(regs, rt, old);
++		return true;
++	}
++	if (o3 && opc != 0)
++		return false;
++
++	*err = user_load(addr, size, &old);
++	while (!*err) {
++		*err = cmpxchg_retry(addr, size, old, lse_op(o3, opc, old, arg, size), &cur);
++		if (*err || (cur & size_mask(size)) == (old & size_mask(size)))
++			break;
++		old = cur;
++	}
++	if (!*err)
++		set_xreg(regs, rt, old & size_mask(size));
++	return true;
++}
++
++static bool emulate_cas(struct pt_regs *regs, u32 insn, int *err)
++{
++	int size = insn >> 30, rs = (insn >> 16) & 31, rn = (insn >> 5) & 31, rt = insn & 31;
++	u64 cur;
++
++	*err = cmpxchg_retry(base_reg(regs, rn), size, xreg(regs, rs), xreg(regs, rt), &cur);
++	if (!*err)
++		set_xreg(regs, rs, cur & size_mask(size));
++	return true;
++}
++
++static bool emulate_casp(struct pt_regs *regs, u32 insn, int *err)
++{
++	int sz = (insn >> 30) & 1, rs = (insn >> 16) & 31, rn = (insn >> 5) & 31, rt = insn & 31;
++	unsigned long addr = base_reg(regs, rn);
++	u64 c0, c1, m = sz ? ~0ULL : 0xffffffffULL;
++
++	if ((rs & 1) || (rt & 1) || rs == 31 || rt == 31)
++		return false;
++	for (;;) {
++		if (sz)
++			*err = user_cmpxchg_pair64((u64 __user *)addr, xreg(regs, rs), xreg(regs, rs + 1),
++						   xreg(regs, rt), xreg(regs, rt + 1), &c0, &c1);
++		else
++			*err = user_cmpxchg_pair32((u32 __user *)addr, xreg(regs, rs) & m, xreg(regs, rs + 1) & m,
++						   xreg(regs, rt) & m, xreg(regs, rt + 1) & m, &c0, &c1);
++		if (*err != -EAGAIN)
++			break;
++		cond_resched();
++	}
++	if (!*err) {
++		set_xreg(regs, rs, c0 & m);
++		set_xreg(regs, rs + 1, c1 & m);
++	}
++	return true;
++}
++
++bool try_emulate_el0_lse(struct pt_regs *regs, u32 insn)
++{
++	bool handled;
++	int err = 0;
++
++	if (!user_mode(regs) || compat_user_mode(regs))
++		return false;
++
++	if ((insn & 0x3f200c00) == 0x38200000)
++		handled = emulate_atomic_op(regs, insn, &err);
++	else if ((insn & 0x3fa07c00) == 0x08a07c00)
++		handled = emulate_cas(regs, insn, &err);
++	else if ((insn & 0xbfa07c00) == 0x08207c00)
++		handled = emulate_casp(regs, insn, &err);
++	else
++		return false;
++
++	if (!handled)
++		return false;
++	if (err) {
++		/* bad or misaligned address: what the real instruction would have raised */
++		arm64_force_sig_fault(SIGSEGV, SEGV_MAPERR, regs->pc, "LSE emulation: bad address");
++		return true;
++	}
++	pr_debug_ratelimited("%s[%d]: emulated LSE insn %08x at %llx\n",
++			     current->comm, task_pid_nr(current), insn, regs->pc);
++	arm64_skip_faulting_instruction(regs, AARCH64_INSN_SIZE);
++	return true;
++}
+diff --git a/arch/arm64/kernel/traps.c b/arch/arm64/kernel/traps.c
+index d6391ab20..765a45409 100644
+--- a/arch/arm64/kernel/traps.c
++++ b/arch/arm64/kernel/traps.c
+@@ -469,6 +469,11 @@ void do_el0_undef(struct pt_regs *regs, unsigned long esr)
+ 	if (try_emulate_armv8_deprecated(regs, insn))
+ 		return;
+ 
++#ifdef CONFIG_OHOS
++	if (try_emulate_el0_lse(regs, insn))
++		return;
++#endif
++
+ out_err:
+ 	force_signal_inject(SIGILL, ILL_ILLOPC, regs->pc, 0);
+ }
 diff --git a/drivers/Kconfig b/drivers/Kconfig
 index f2bed2dde..eac5c98ce 100644
 --- a/drivers/Kconfig
@@ -4407,10 +4732,30 @@ index 1c152c2b1..96beecd21 100644
  	case FIOCLEX:
  		set_close_on_exec(fd, 1);
 diff --git a/fs/namespace.c b/fs/namespace.c
-index 9f6ec35c7..d5ac7ab20 100644
+index 9f6ec35c7..944fd172c 100644
 --- a/fs/namespace.c
 +++ b/fs/namespace.c
-@@ -4562,6 +4562,11 @@ SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
+@@ -3119,6 +3119,19 @@ static int do_loopback(const struct path *path, const char *old_name,
+ 	if (mnt_ns_loop(old_path.dentry))
+ 		return -EINVAL;
+ 
++#ifdef CONFIG_OHOS_FS_EMU
++	/*
++	 * An emulated hmdfs is a tmpfs whose views (device_view/local, merge_view, ...) are bind mounts of the
++	 * backing directory. storage_daemon bind-mounts parts of it elsewhere, e.g. device_view to
++	 * /storage/media/<user>, where the media library expects local/files/Photo/...: a real hmdfs shows those
++	 * files directly, so take the views along (recursive bind).
++	 */
++	if (!recurse && old_path.mnt->mnt_sb->s_magic == TMPFS_MAGIC &&
++	    real_mount(old_path.mnt)->mnt_devname &&
++	    !strcmp(real_mount(old_path.mnt)->mnt_devname, "hmdfs"))
++		recurse = 1;
++#endif
++
+ 	LOCK_MOUNT(mp, path);
+ 	if (IS_ERR(mp.parent))
+ 		return PTR_ERR(mp.parent);
+@@ -4562,6 +4575,11 @@ SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
  	if (IS_ERR(options))
  		goto out_data;
  

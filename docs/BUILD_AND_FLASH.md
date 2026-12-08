@@ -50,7 +50,7 @@ firmware from.
 Without a phone backup, take both from the
 [dream2lte-bases-1 release](https://github.com/homecharlygit/hmos2dream2lte/releases/tag/dream2lte-bases-1) (S8+ only).
 They are the images this project was built with: a boot image based on ivanmeler's LineageOS 20, with the kernel
-blanked out so only the header and DTBH table are left, and hlong's EROFS vendor (the one EclipseROM uses):
+blanked out so only the header and DTBH table are left, and hlong's EROFS vendor (from UN1CA):
 
 ```
 cp boot-base-dream2lte.img backup/boot_stock.img
@@ -130,6 +130,37 @@ boot.img. To go back to the stock kernel, run `scripts/flash.sh restore-boot`.
 Undo the repartition before installing:
 `adb push backup/gpt_before_hmos.bin /tmp/ && adb shell /cache/hmos-gpt /dev/block/sda restore /tmp/gpt_before_hmos.bin`,
 reboot to recovery, then Format Data.
+
+## Galaxy S8 (SM-G950F, dreamlte)
+
+Not yet tested on a phone. The S8 has the S8+ board: same SoC, PMIC, charger, fuel gauge, haptic chip, Wi-Fi and
+Bluetooth, audio codec, and a 1440×2960 panel that S-Boot sets up. `devices/dreamlte/device.json` and the kernel
+DTB `exynos8895-dreamlte.dts` cover the differences, taken from Samsung's dreamlte device tree:
+
+| | S8+ | S8 |
+|---|---|---|
+| Touchscreen | STM FTS8 at 0x49 | Samsung S6SY761 at 0x48 (some units: STM FTS9 at 0x49; both nodes are present, the missing chip fails its probe) |
+| Touch AVDD (LDO35) | 3.3 V | 3.0 V |
+| Battery | 3500 mAh | 3000 mAh |
+| Haptic PWM period | 48828 ns | 42317 ns |
+| Panel | 69 × 142 mm | 64 × 132 mm |
+
+Double tap to wake works the same way as on the S8+: the S6SY761 driver keeps sensing and wakes the system.
+
+Every command takes the device:
+
+```
+DEVICE=dreamlte scripts/build_kernel.sh           # -> kernel-out/dreamlte/shim.bin (same Image, S8 DTB)
+DEVICE=dreamlte scripts/flash.sh backup           # S8 in TWRP -> backup/dreamlte/ (boot, EFS, VENDOR)
+DEVICE=dreamlte scripts/flash.sh gpt              # prints the partition table
+scripts/build_rom.sh --device dreamlte --ota <OTA> --stock-boot backup/dreamlte/boot_stock.img --out out_s8
+```
+
+The scripts refuse a phone whose bootloader is not a G950. Before the first repartition, set
+`storage.shrink.start` in `devices/dreamlte/device.json` to USERDATA's first sector, as printed by `flash.sh gpt`.
+USERDATA has to be the last partition. Until that value is set, the build makes the HarmonyOS zips but no
+repartition zip. Check the Wi-Fi module too (`WIFI` in `/efs/FactoryApp/HwPartInform`); if it is not semco
+r02j like the S8+ unit, set `wifi_nvram` and `bt_hcd` to match.
 
 ## 5. First boot and logs
 

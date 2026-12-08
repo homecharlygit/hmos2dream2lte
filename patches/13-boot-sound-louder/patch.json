@@ -1,0 +1,7 @@
+{
+  "name": "Boot sound: louder",
+  "default": true,
+  "description": "The boot animation plays sys_prod etc/bootanimation/cust_bootvideo.mp4 and its audio track is quiet (about -28 dB on average, peaks at -9 dB), which on the S8+ speaker is barely audible. The audio track is raised by 12 dB with a limiter at -1 dB, so nothing clips; the video stream is copied as is. Needs ffmpeg on the build host; without it the video is left unchanged.",
+  "edits": ["sys_prod"],
+  "hook": "hook.py"
+}

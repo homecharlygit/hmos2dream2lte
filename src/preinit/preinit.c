@@ -1506,7 +1506,23 @@ static void zram_setup(const char *cmdline)
 		klog("zram: swapon failed: %s", strerror(errno));
 		return;
 	}
-	sysfs_put("/proc/sys/vm/swappiness", "100");
+	/*
+	 * zram compresses this userspace ~7:1, so swapping anon pages out is cheaper than dropping file cache (which
+	 * app launches read back from UFS): swappiness up to 160. Swap-in is one page at a time on zram (page-cluster 0,
+	 * readahead only costs decompression). MGLRU and madvise-only THP keep reclaim and compaction stalls down when
+	 * memory is full.
+	 */
+	sysfs_put("/proc/sys/vm/swappiness", "160");
+	sysfs_put("/proc/sys/vm/page-cluster", "0");
+	if (sysfs_put("/sys/kernel/mm/lru_gen/enabled", "y"))
+		klog("zram: MGLRU not available");
+	sysfs_put("/sys/kernel/mm/transparent_hugepage/enabled", "madvise");
+	sysfs_put("/sys/kernel/mm/transparent_hugepage/defrag", "defer+madvise");
+	/*
+	 * HarmonyOS sorts threads into cpuctl/cpuset groups and nice levels itself; autogroup would put each session in
+	 * its own group on top of that and give a busy background service the same CPU share as the UI.
+	 */
+	sysfs_put("/proc/sys/kernel/sched_autogroup_enabled", "0");
 	klog("zram: %ld MiB swap on /dev/zram0", mb);
 }
 

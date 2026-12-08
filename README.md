@@ -18,13 +18,15 @@ driver. Keep TWRP and a backup of your stock firmware.
 | Boot to lock screen / launcher | ✅ Works (first boot takes a few minutes) |
 | Display (DRM/KMS composer on exynos-drm) | ✅ Works, 1440x2960 at 60 Hz |
 | GPU (Mesa panfrost, Mali-G71) | ✅ render_service draws on the GPU (OpenGL ES) |
-| Touchscreen (STM FTS8), buttons | ✅ Works, including after sleep and double-tap-to-wake |
-| Memory (4 GB) | ✅ zram swap from hmos-preinit, unneeded Huawei apps removed |
+| Touchscreen (STM FTS8), buttons | ✅ Works, including after sleep and double-tap-to-wake; 400 kHz bus, one 8-byte read per event (was 256 bytes at 100 kHz) |
+| Memory (4 GB) | ✅ 4 GB zram swap, MGLRU, THP on madvise only, no app warm-start or web preload, unneeded Huawei apps removed |
 | WiFi (BCM4361, brcmfmac) | ✅ Scans and connects (2.4 and 5 GHz), survives sleep |
 | Bluetooth (BCM4361, hci_bcm) | ✅ Finds devices, uses the phone's own address from EFS |
 | Audio: loudspeaker, headphone jack | ✅ ABOX + CS47L93 + MAX98506, tinyalsa HAL, works after sleep |
 | Battery level (MAX77865 fuel gauge) | ✅ Real level and charging state |
-| Vibration (MAX77865 haptic) | ✅ `/sys/class/leds/vibrator` for the HarmonyOS vibrator HAL |
+| Vibration (MAX77865 haptic) | ✅ `/sys/class/leds/vibrator` for the HarmonyOS vibrator HAL; PWM clocked from OSCCLK, so the motor runs at its 160 Hz |
+| Thread QoS (UI and render threads first) | ✅ OpenHarmony's qos_ctrl/auth_ctrl ported to 7.3, with uclamp; autogroup off |
+| Torch LED | 🔧 Kernel LED `white:torch` works; the Control Center toggle needs a camera HDI service |
 | Status bar / live-view capsule | ✅ Laid out for a screen without a camera hole |
 | hdc (USB debugging) | ✅ `hdc shell`, `hdc file`, `uinput` from a PC; Developer Mode is on at every boot |
 | Always-on display | 🔧 Panel stays on with the AOD screen, but the clock does not update yet (HarmonyOS expects Huawei's sensorhub `/dev/aod`) |
@@ -123,3 +125,5 @@ scripts/flash.sh logs          # runs out/get_logs.sh, files appear in out/logs_
 - proshiv85-byte (dream2lte-mainline: kernel, boot shim, Mesa G71 fix, hardware notes)
 - hlong (vendor image, from EclipseROM)
 - ivanmeler (LineageOS 20 for dream2lte: the boot image whose header and DTBH table are used)
+- WollyDev24 (S2MPB02 torch LED driver)
+- OpenHarmony (kernel_linux_common_modules qos_auth: thread QoS and authority control, GPL-2.0)

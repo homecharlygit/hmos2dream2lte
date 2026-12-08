@@ -1,0 +1,12 @@
+{
+  "name": "Less background preloading on 4 GB",
+  "default": true,
+  "description": "The Pura 70 userspace keeps recently used apps warm in the background (abilityms warm start: Calculator, Cloud Drive, Settings were running a few minutes after boot) and starts an ArkWeb render process ahead of time. On the S8/S8+ (3.5 GB usable) that pushed 1.5 GB into zram four minutes after boot, so everything else was swapped in and out. Both are turned off with a vendor parameter file; apps still start normally when opened.",
+  "vendor_files": [
+    {
+      "src": "files/etc/param/dream2lte_lowram.para",
+      "dst": "etc/param/dream2lte_lowram.para",
+      "mode": "0644"
+    }
+  ]
+}

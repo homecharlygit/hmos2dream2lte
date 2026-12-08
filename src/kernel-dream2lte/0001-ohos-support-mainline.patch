@@ -1,4 +1,4 @@
-From 45d270cff377e459850c6e5a169f5e029856ff18 Mon Sep 17 00:00:00 2001
+From c940a0e67cb9bbacc7ce4bbefeba1cf808a4dd9e Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -23,70 +23,105 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../boot/dts/exynos/exynos8895-dream2lte.dts  |  16 +
- .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 ++-------
+ .../boot/dts/exynos/exynos8895-dream2lte.dts  |  34 +
+ .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 +----
  .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
- arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  11 +
- drivers/Kconfig                               |   4 +
- drivers/Makefile                              |   2 +
+ arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  16 +
+ drivers/Kconfig                               |   6 +
+ drivers/Makefile                              |   3 +
  drivers/accesstokenid/Kconfig                 |   5 +
  drivers/accesstokenid/Makefile                |   2 +
- drivers/accesstokenid/access_tokenid.c        | 413 ++++++++++++++++++
- drivers/accesstokenid/access_tokenid.h        |  73 ++++
+ drivers/accesstokenid/access_tokenid.c        | 413 +++++++++
+ drivers/accesstokenid/access_tokenid.h        |  73 ++
  drivers/android/Kconfig                       |   5 +
- drivers/android/binder.c                      |  86 +++-
+ drivers/android/binder.c                      |  86 +-
  drivers/android/binder_internal.h             |  10 +
+ drivers/auth_ctl/Kconfig                      |  55 ++
+ drivers/auth_ctl/Makefile                     |   5 +
+ drivers/auth_ctl/auth_ctrl.c                  | 657 ++++++++++++++
+ drivers/auth_ctl/auth_ctrl.h                  |  52 ++
+ drivers/auth_ctl/qos_ctrl.c                   | 800 ++++++++++++++++++
+ drivers/auth_ctl/qos_ctrl.h                   |  44 +
+ drivers/clk/samsung/clk-exynos8895.c          |   7 +-
  drivers/gpu/drm/drm_auth.c                    |   4 +
  drivers/gpu/drm/drm_file.c                    |   8 +
- drivers/gpu/drm/exynos/exynos_drm_drv.c       |  25 ++
- drivers/input/touchscreen/s6sy761.c           |  25 ++
- drivers/input/touchscreen/stmfts.c            |  59 ++-
+ drivers/gpu/drm/exynos/exynos_drm_drv.c       |  25 +
+ drivers/input/touchscreen/s6sy761.c           |  25 +
+ drivers/input/touchscreen/stmfts.c            | 126 ++-
  drivers/leds/Kconfig                          |   9 +
  drivers/leds/Makefile                         |   1 +
- drivers/leds/leds-max77865-haptic.c           | 191 ++++++++
+ drivers/leds/leds-max77865-haptic.c           | 191 +++++
  .../broadcom/brcm80211/brcmfmac/cfg80211.c    |  14 +-
- .../broadcom/brcm80211/brcmfmac/pcie.c        |  29 ++
- drivers/ohos/Kconfig                          |  80 ++++
+ .../broadcom/brcm80211/brcmfmac/pcie.c        |  29 +
+ drivers/ohos/Kconfig                          |  80 ++
  drivers/ohos/Makefile                         |   3 +
- drivers/ohos/ashmem.c                         | 306 +++++++++++++
- drivers/ohos/uname.c                          |  33 ++
+ drivers/ohos/ashmem.c                         | 306 +++++++
+ drivers/ohos/uname.c                          |  33 +
  drivers/pmdomain/samsung/exynos-pm-domains.c  |   4 +
  drivers/power/supply/max17042_battery.c       |  14 +-
- drivers/power/supply/max77865_charger.c       |  53 +++
+ drivers/power/supply/max77865_charger.c       |  53 ++
+ drivers/regulator/s2mpb02-regulator.c         | 160 ++++
  drivers/tty/sysrq.c                           |  12 +
  fs/Makefile                                   |   1 +
  fs/fs_struct.c                                |  10 +
  fs/internal.h                                 |   5 +
  fs/ioctl.c                                    |  20 +
  fs/namespace.c                                |   5 +
- fs/ohos_fs_emu.c                              | 102 +++++
+ fs/ohos_fs_emu.c                              | 102 +++
+ fs/proc/base.c                                |  35 +
+ fs/proc/version.c                             |  10 +
  include/linux/memcontrol.h                    |   8 +
- include/linux/sched.h                         |   6 +
+ include/linux/sched.h                         |  18 +
+ include/linux/sched/auth_ctrl.h               | 123 +++
+ include/linux/sched/qos_auth.h                |  33 +
+ include/linux/sched/qos_ctrl.h                | 129 +++
+ include/linux/sched/rtg_auth.h                |  33 +
  include/uapi/linux/android/binder.h           |  20 +
+ kernel/exit.c                                 |   6 +
  kernel/fork.c                                 |   4 +
- kernel/reboot.c                               |  32 ++
+ kernel/reboot.c                               |  32 +
+ kernel/sched/core.c                           |   9 +
  mm/Makefile                                   |   1 +
- mm/ohos_memcg.c                               | 107 +++++
+ mm/ohos_memcg.c                               | 107 +++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 46 files changed, 1887 insertions(+), 173 deletions(-)
+ 62 files changed, 4137 insertions(+), 186 deletions(-)
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
  create mode 100644 drivers/accesstokenid/access_tokenid.c
  create mode 100644 drivers/accesstokenid/access_tokenid.h
+ create mode 100644 drivers/auth_ctl/Kconfig
+ create mode 100644 drivers/auth_ctl/Makefile
+ create mode 100644 drivers/auth_ctl/auth_ctrl.c
+ create mode 100644 drivers/auth_ctl/auth_ctrl.h
+ create mode 100644 drivers/auth_ctl/qos_ctrl.c
+ create mode 100644 drivers/auth_ctl/qos_ctrl.h
  create mode 100644 drivers/leds/leds-max77865-haptic.c
  create mode 100644 drivers/ohos/Kconfig
  create mode 100644 drivers/ohos/Makefile
  create mode 100644 drivers/ohos/ashmem.c
  create mode 100644 drivers/ohos/uname.c
  create mode 100644 fs/ohos_fs_emu.c
+ create mode 100644 include/linux/sched/auth_ctrl.h
+ create mode 100644 include/linux/sched/qos_auth.h
+ create mode 100644 include/linux/sched/qos_ctrl.h
+ create mode 100644 include/linux/sched/rtg_auth.h
  create mode 100644 mm/ohos_memcg.c
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
-index a1fbe4ddd..92ff11c4d 100644
+index a1fbe4ddd..c0ccb4d96 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
-@@ -378,6 +378,15 @@ fuel-gauge@36 {
+@@ -349,6 +349,8 @@ &mmc {
+ 
+ &hsi2c_23 {
+ 	status = "okay";
++	/* fast mode like the vendor kernel (its exynos5-hsi2c defaults to 400 kHz, mainline to 100 kHz) */
++	clock-frequency = <400000>;
+ 
+ 	touchscreen@49 {
+ 		compatible = "st,stmfts8", "st,stmfts";
+@@ -378,6 +380,15 @@ fuel-gauge@36 {
  		power-supplies = <&charger>;
  	};
  
@@ -102,7 +137,32 @@ index a1fbe4ddd..92ff11c4d 100644
  	charger: charger@69 {
  		compatible = "maxim,max77865-charger";
  		reg = <0x69>;
-@@ -885,3 +894,10 @@ sd2_pwr: sd2-pwr-pins {
+@@ -415,8 +426,24 @@ &hsi2c_25 {
+ 	pmic@59 {
+ 		compatible = "samsung,s2mpb02";
+ 		reg = <0x59>;
++		torch-gpios = <&gpc0 2 GPIO_ACTIVE_HIGH>;
++		flash-gpios = <&gpc0 1 GPIO_ACTIVE_HIGH>;
+ 
+ 		regulators {
++			buck1 {
++				regulator-name = "cam_buck1_1p3";
++				regulator-min-microvolt = <1300000>;
++				regulator-max-microvolt = <1300000>;
++				regulator-always-on;
++			};
++
++			bb {
++				regulator-name = "cam_bb_3p1";
++				regulator-min-microvolt = <3100000>;
++				regulator-max-microvolt = <3100000>;
++				regulator-always-on;
++			};
++
+ 			vt_vddd: ldo5 {
+ 				regulator-name = "vddd_1p05_vt";
+ 				regulator-min-microvolt = <1050000>;
+@@ -885,3 +912,10 @@ sd2_pwr: sd2-pwr-pins {
  		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
  	};
  };
@@ -365,17 +425,22 @@ index 65f25cf39..b45dc8b25 100644
  		samsung,pins = "gpd0-7", "gpd0-6";
  		samsung,pin-function = <EXYNOS_PIN_FUNC_3>;
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895.dtsi b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
-index cebac3e73..7e8c6df01 100644
+index cebac3e73..1c3ce3d7a 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos8895.dtsi
-@@ -808,6 +808,15 @@ hsi2c_12: i2c@10000 {
+@@ -808,6 +808,20 @@ hsi2c_12: i2c@10000 {
  			};
  		};
  
 +		pwm: pwm@104c0000 {
 +			compatible = "samsung,exynos4210-pwm";
 +			reg = <0x104c0000 0x1000>;
-+			clocks = <&cmu_peric0 CLK_GOUT_PERIC0_PWM_I_PCLK_S0>;
++			/*
++			 * The timers count from OSCCLK (26 MHz), not from the
++			 * PERIC0 bus clock that runs the registers; the
++			 * vendor kernel's PWM clock is OSCCLK 1:1 as well
++			 */
++			clocks = <&oscclk>;
 +			clock-names = "timers";
 +			#pwm-cells = <3>;
 +			status = "disabled";
@@ -384,7 +449,7 @@ index cebac3e73..7e8c6df01 100644
  		pinctrl_peric0: pinctrl@104d0000 {
  			compatible = "samsung,exynos8895-pinctrl";
  			reg = <0x104d0000 0x1000>;
-@@ -2038,6 +2047,8 @@ pd_abox: power-domain@16484000 {
+@@ -2038,6 +2052,8 @@ pd_abox: power-domain@16484000 {
  			reg = <0x16484000 0x20>;
  			#power-domain-cells = <0>;
  			label = "abox";
@@ -394,10 +459,10 @@ index cebac3e73..7e8c6df01 100644
  
  		pinctrl_alive: pinctrl@164b0000 {
 diff --git a/drivers/Kconfig b/drivers/Kconfig
-index f2bed2dde..feb017312 100644
+index f2bed2dde..eac5c98ce 100644
 --- a/drivers/Kconfig
 +++ b/drivers/Kconfig
-@@ -217,6 +217,10 @@ source "drivers/thunderbolt/Kconfig"
+@@ -217,6 +217,12 @@ source "drivers/thunderbolt/Kconfig"
  
  source "drivers/android/Kconfig"
  
@@ -405,19 +470,22 @@ index f2bed2dde..feb017312 100644
 +
 +source "drivers/ohos/Kconfig"
 +
++source "drivers/auth_ctl/Kconfig"
++
  source "drivers/nvdimm/Kconfig"
  
  source "drivers/dax/Kconfig"
 diff --git a/drivers/Makefile b/drivers/Makefile
-index 0841ea851..7d3b284d7 100644
+index 0841ea851..64fee3ca4 100644
 --- a/drivers/Makefile
 +++ b/drivers/Makefile
-@@ -179,6 +179,8 @@ obj-y				+= hwtracing/intel_th/
+@@ -179,6 +179,9 @@ obj-y				+= hwtracing/intel_th/
  obj-$(CONFIG_STM)		+= hwtracing/stm/
  obj-$(CONFIG_HISI_PTT)		+= hwtracing/ptt/
  obj-y				+= android/
 +obj-$(CONFIG_ACCESS_TOKENID)	+= accesstokenid/
 +obj-$(CONFIG_OHOS)		+= ohos/
++obj-$(CONFIG_AUTHORITY_CTRL)	+= auth_ctl/
  obj-$(CONFIG_NVMEM)		+= nvmem/
  obj-$(CONFIG_FPGA)		+= fpga/
  obj-$(CONFIG_FSI)		+= fsi/
@@ -1108,6 +1176,1676 @@ index 342574bfd..2644adb6c 100644
  };
  
  /**
+diff --git a/drivers/auth_ctl/Kconfig b/drivers/auth_ctl/Kconfig
+new file mode 100644
+index 000000000..84182a28e
+--- /dev/null
++++ b/drivers/auth_ctl/Kconfig
+@@ -0,0 +1,55 @@
++# SPDX-License-Identifier: GPL-2.0
++config AUTHORITY_CTRL
++	tristate "Authority Control for RTG & QOS"
++	default n
++	help
++	  Control thread's authority for specific kenrel feature such as RTG
++	  or QOS. Use uid as the authentication granularity. Status switching
++	  will change uid's authority, and would trigger additional actions
++	  registered by specific kernel feature.
++
++config QOS_CTRL
++	bool "Multiple Level Qos Control for thread"
++	default n
++	depends on AUTHORITY_CTRL
++	help
++	  If set, thread can apply qos for less execution latency and get more
++	  cpu supply. Permission and absolute supply aggressiveness was controlled
++	  by AUTHORITY_CTRL.
++
++config RTG_AUTHORITY
++	bool "Authority Control for SCHED_RTG_FRAME"
++	default n
++	depends on AUTHORITY_CTRL
++	depends on SCHED_RTG_FRAME
++	help
++	  Authority control for SCHED_RTG_FRAME. If set, access to SCHED_RTG_FRAME's
++	  ioctl cmd will be restricted.
++
++config QOS_AUTHORITY
++	bool "Authority Control for QOS_CTRL"
++	default n
++	depends on AUTHORITY_CTRL
++	depends on QOS_CTRL
++	help
++	  Authority control for QOS_CTRL. If set, access to QOS_CTRL's ioctl cmd will
++	  be restricted.
++
++config AUTH_QOS_DEBUG
++	bool "Debug fs for qos_ctrl and auth_ctrl"
++	default n
++	depends on AUTHORITY_CTRL
++	depends on RTG_AUTHORITY
++	depends on QOS_AUTHORITY
++	help
++	  If set, debug node will show auth and qos info
++
++config QOS_POLICY_MAX_NR
++	int "Number of supported qos policy"
++	range 5 20
++	default 5
++	depends on QOS_CTRL
++	help
++	  Qos policy number limit. Truly initialized qos policy could small then
++	  this value.
++
+diff --git a/drivers/auth_ctl/Makefile b/drivers/auth_ctl/Makefile
+new file mode 100644
+index 000000000..548ec4535
+--- /dev/null
++++ b/drivers/auth_ctl/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_AUTHORITY_CTRL)		+= auth_qos_ctrl.o
++auth_qos_ctrl-$(CONFIG_AUTHORITY_CTRL)	+= auth_ctrl.o
++auth_qos_ctrl-$(CONFIG_QOS_CTRL)	+= qos_ctrl.o
++auth_qos_ctrl-$(CONFIG_AUTH_QOS_DEBUG)	+= auth_qos_debug.o
+diff --git a/drivers/auth_ctl/auth_ctrl.c b/drivers/auth_ctl/auth_ctrl.c
+new file mode 100644
+index 000000000..1b5c0bfd5
+--- /dev/null
++++ b/drivers/auth_ctl/auth_ctrl.c
+@@ -0,0 +1,657 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * drivers/auth_ctl/auth_ctrl.c
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ *
++ */
++
++#include <linux/cred.h>
++#include <linux/mutex.h>
++#include <linux/errno.h>
++#include <linux/fs.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/sched.h>
++#include <linux/kernel.h>
++#include <linux/slab.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/sched/auth_ctrl.h>
++#include <linux/sched/rtg_auth.h>
++#include <linux/sched/qos_ctrl.h>
++#include <linux/sched/qos_auth.h>
++
++#include "auth_ctrl.h"
++#ifdef CONFIG_QOS_CTRL
++#include "qos_ctrl.h"
++#endif
++
++typedef long (*auth_ctrl_func)(int abi, void __user *arg);
++
++static long ctrl_auth_basic_operation(int abi, void __user *uarg);
++
++static auth_ctrl_func g_func_array[AUTH_CTRL_MAX_NR] = {
++	NULL, /* reserved */
++	ctrl_auth_basic_operation,
++};
++
++/*
++ * uid-based authority idr table
++ */
++static struct idr *ua_idr;
++
++struct idr *get_auth_ctrl_idr(void)
++{
++	return ua_idr;
++}
++
++static DEFINE_MUTEX(ua_idr_mutex);
++
++struct mutex *get_auth_idr_mutex(void)
++{
++	return &ua_idr_mutex;
++}
++
++/*
++ * change auth's status to SYSTEM and enable all feature access
++ */
++static void change_to_super(struct auth_struct *auth)
++{
++#ifdef CONFIG_RTG_AUTHORITY
++	auth->rtg_auth_flag = AF_RTG_ALL;
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	auth->qos_auth_flag = AF_QOS_ALL;
++#endif
++	auth->status = AUTH_STATUS_SYSTEM_SERVER;
++}
++
++static void init_authority_record(struct auth_struct *auth)
++{
++#ifdef CONFIG_QOS_AUTHORITY
++	int i;
++#endif
++
++#ifdef CONFIG_RTG_AUTHORITY
++	auth->rtg_auth_flag = 0;
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	auth->qos_auth_flag = 0;
++#endif
++	auth->status = AUTH_STATUS_DISABLED;
++	mutex_init(&auth->mutex);
++	refcount_set(&auth->usage, 1);
++#ifdef CONFIG_QOS_CTRL
++	for (i = QOS_POLICY_MIN_LEVEL; i < NR_QOS; ++i) {
++		INIT_LIST_HEAD(&auth->tasks[i]);
++		auth->num[i] = 0;
++	}
++#endif
++}
++
++void get_auth_struct(struct auth_struct *auth)
++{
++	refcount_inc(&auth->usage);
++}
++
++static void __put_auth_struct(struct auth_struct *auth)
++
++{
++	WARN_ON(auth->status != AUTH_STATUS_DEAD);
++	WARN_ON(refcount_read(&auth->usage));
++
++#ifdef CONFIG_QOS_CTRL
++	/* refcount is zero here, no contend, no lock. */
++	remove_qos_tasks(auth);
++#endif
++	kfree(auth);
++}
++
++void put_auth_struct(struct auth_struct *auth)
++{
++	if (refcount_dec_and_test(&auth->usage))
++		__put_auth_struct(auth);
++}
++
++static int init_ua_idr(void)
++{
++	ua_idr = kzalloc(sizeof(*ua_idr), GFP_ATOMIC);
++	if (ua_idr == NULL) {
++		pr_err("[AUTH_CTRL] auth idr init failed, no memory!\n");
++		return -ENOMEM;
++	}
++
++	idr_init(ua_idr);
++	
++	return 0;
++}
++
++static int init_super_authority(unsigned int auth_tgid)
++{
++	int ret;
++	struct auth_struct *auth_super;
++
++	auth_super = kzalloc(sizeof(*auth_super), GFP_ATOMIC);
++	if(auth_super == NULL) {
++		pr_err("[AUTH_CTRL] auth struct alloc failed\n");
++		return -ENOMEM;
++	}
++	init_authority_record(auth_super);
++	change_to_super(auth_super);
++
++	ret = idr_alloc(ua_idr, auth_super, auth_tgid, auth_tgid + 1, GFP_ATOMIC);
++	if(ret != auth_tgid) {
++		pr_err("[AUTH_CTRL] authority for super init failed! ret=%d\n", ret);
++		kfree(auth_super);
++		return ret;
++	}
++
++	return 0;
++}
++
++int authority_remove_handler(int id, void *p, void *para)
++{
++	struct auth_struct *auth = (struct auth_struct *)p;
++
++	mutex_lock(&auth->mutex);
++#ifdef CONFIG_QOS_CTRL
++	qos_switch(auth, AUTH_STATUS_DISABLED);
++#endif
++	auth->status = AUTH_STATUS_DEAD;
++	mutex_unlock(&auth->mutex);
++	put_auth_struct(auth);
++
++	return 0;
++}
++
++void remove_authority_control(void)
++{
++	int ret;
++
++	mutex_lock(&ua_idr_mutex);
++	ret = idr_for_each(ua_idr, authority_remove_handler, NULL);
++	if (ret < 0)
++		pr_err("[AUTH_CTRL] authority item remove failed\n");
++
++	idr_destroy(ua_idr);
++	kfree(ua_idr);
++
++	mutex_unlock(&ua_idr_mutex);
++}
++
++/*
++ * constrain user assigned auth_flag to kernel accepted auth_flag
++ */
++static int generic_auth_trim(unsigned int orig_flag, unsigned int constrain)
++{
++	return orig_flag & constrain;
++}
++
++static inline void set_auth_flag(struct auth_ctrl_data *data, struct auth_struct *auth_to_enable)
++{
++#ifdef CONFIG_RTG_AUTHORITY
++	auth_to_enable->rtg_auth_flag = generic_auth_trim(data->rtg_ua_flag, AF_RTG_DELEGATED);
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	auth_to_enable->qos_auth_flag = generic_auth_trim(data->qos_ua_flag, AF_QOS_ALL);
++#endif
++}
++
++static int auth_enable(struct auth_ctrl_data *data)
++{
++	struct auth_struct *auth_to_enable;
++	unsigned int tgid = data->pid;
++	int status = data->status;
++	int ret;
++
++	mutex_lock(&ua_idr_mutex);
++	auth_to_enable = idr_find(ua_idr, tgid);
++	/* auth exist, just resume the task's qos request */
++	if (auth_to_enable) {
++		get_auth_struct(auth_to_enable);
++		mutex_unlock(&ua_idr_mutex);
++
++		mutex_lock(&auth_to_enable->mutex);
++		if (auth_to_enable->status == AUTH_STATUS_DEAD) {
++			mutex_unlock(&auth_to_enable->mutex);
++			put_auth_struct(auth_to_enable);
++			return -INVALID_AUTH;
++		}
++
++		set_auth_flag(data, auth_to_enable);
++#ifdef CONFIG_QOS_CTRL
++		qos_switch(auth_to_enable, status);
++#endif
++		auth_to_enable->status = status;
++		mutex_unlock(&auth_to_enable->mutex);
++		ret = 0;
++		put_auth_struct(auth_to_enable);
++		goto out;
++	}
++
++	/* auth not exist, build a new auth, then insert to idr */
++	auth_to_enable = kzalloc(sizeof(*auth_to_enable), GFP_ATOMIC);
++	if (!auth_to_enable) {
++		mutex_unlock(&ua_idr_mutex);
++		pr_err("[AUTH_CTRL] alloc auth data failed, no memory!\n");
++		ret = -ENOMEM;
++		goto out;
++	}
++
++	init_authority_record(auth_to_enable);
++
++	/* no one could get the auth from idr now, no need to lock */
++	set_auth_flag(data, auth_to_enable);
++	auth_to_enable->status = status;
++
++	ret = idr_alloc(ua_idr, auth_to_enable, tgid, tgid + 1, GFP_ATOMIC);
++	if (ret < 0) {
++		pr_err("[AUTH_CTRL] add auth to idr failed, no memory!\n");
++		kfree(auth_to_enable);
++	}
++
++	mutex_unlock(&ua_idr_mutex);
++
++out:
++	return ret;
++}
++
++static int auth_delete(struct auth_ctrl_data *data)
++{
++	struct auth_struct *auth_to_delete;
++	unsigned int tgid = data->pid;
++
++	mutex_lock(&ua_idr_mutex);
++	auth_to_delete = (struct auth_struct *)idr_remove(ua_idr, tgid);
++	if (!auth_to_delete) {
++		mutex_unlock(&ua_idr_mutex);
++		pr_err("[AUTH_CTRL] no auth data for this pid=%d, delete failed\n", tgid);
++		return -PID_NOT_FOUND;
++	}
++	mutex_unlock(&ua_idr_mutex);
++
++	mutex_lock(&auth_to_delete->mutex);
++#ifdef CONFIG_QOS_CTRL
++	qos_switch(auth_to_delete, AUTH_STATUS_DISABLED);
++#endif
++	auth_to_delete->status = AUTH_STATUS_DEAD;
++	mutex_unlock(&auth_to_delete->mutex);
++
++	put_auth_struct(auth_to_delete);
++
++	return 0;
++}
++
++static int auth_get(struct auth_ctrl_data *data)
++{
++	struct auth_struct *auth_to_get;
++	unsigned int tgid = data->pid;
++
++	mutex_lock(&ua_idr_mutex);
++	auth_to_get = idr_find(ua_idr, tgid);
++	if (!auth_to_get) {
++		mutex_unlock(&ua_idr_mutex);
++		pr_err("[AUTH_CTRL] no auth data for this pid=%d to get\n", tgid);
++		return -PID_NOT_FOUND;
++	}
++	get_auth_struct(auth_to_get);
++	mutex_unlock(&ua_idr_mutex);
++
++	mutex_lock(&auth_to_get->mutex);
++	if (auth_to_get->status == AUTH_STATUS_DEAD) {
++		mutex_unlock(&auth_to_get->mutex);
++		put_auth_struct(auth_to_get);
++		return -INVALID_AUTH;
++	}
++#ifdef CONFIG_RTG_AUTHORITY
++	data->rtg_ua_flag = auth_to_get->rtg_auth_flag;
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	data->qos_ua_flag = auth_to_get->qos_auth_flag;
++#endif
++	data->status = auth_to_get->status;
++	mutex_unlock(&auth_to_get->mutex);
++
++	put_auth_struct(auth_to_get);
++
++	return 0;
++}
++
++static int auth_switch(struct auth_ctrl_data *data)
++{
++	struct auth_struct *auth;
++	unsigned int tgid = data->pid;
++	unsigned int status = data->status;
++
++	if (status == 0 || status >= AUTH_STATUS_MAX_NR) {
++		pr_err("[AUTH_CTRL] not valied status %d\n", status);
++		return -ARG_INVALID;
++	}
++
++	mutex_lock(&ua_idr_mutex);
++	auth = idr_find(ua_idr, tgid);
++	if (!auth) {
++		mutex_unlock(&ua_idr_mutex);
++		pr_err("[AUTH_CTRL] no auth data for this pid=%d to switch\n", tgid);
++		return -PID_NOT_FOUND;
++	}
++	get_auth_struct(auth);
++	mutex_unlock(&ua_idr_mutex);
++
++	mutex_lock(&auth->mutex);
++	if (auth->status == AUTH_STATUS_DEAD) {
++		mutex_unlock(&auth->mutex);
++		put_auth_struct(auth);
++		return -INVALID_AUTH;
++	}
++
++	set_auth_flag(data, auth);
++#ifdef CONFIG_QOS_CTRL
++	qos_switch(auth, status);
++#endif
++	auth->status = status;
++	mutex_unlock(&auth->mutex);
++
++	put_auth_struct(auth);
++
++	return 0;
++}
++
++typedef int (*auth_manipulate_func)(struct auth_ctrl_data *data);
++
++static auth_manipulate_func auth_func_array[AUTH_MAX_NR] = {
++	/*
++	 * auth_enable: Start authority control for specific tgid.
++	 * auth_delte:  End authroity control, remove statistic datas.
++	 * auth_get:    Get auth info, deprecated.
++	 * auth_switch: Change authority flag and status for specific tgid.
++	 */
++	NULL,
++	auth_enable,
++	auth_delete,
++	auth_get,
++	auth_switch,
++};
++
++static long do_auth_manipulate(struct auth_ctrl_data *data)
++{
++	long ret = 0;
++	unsigned int type = data->type;
++
++	if (type >= AUTH_MAX_NR) {
++		pr_err("[AUTH_CTRL] BASIC_AUTH_CTRL_OPERATION type not valid\n");
++		return -ARG_INVALID;
++	}
++
++	if (auth_func_array[type])
++		ret = (long)(*auth_func_array[type])(data);
++
++	return ret;
++}
++
++static long ctrl_auth_basic_operation(int abi, void __user *uarg)
++{
++	struct auth_ctrl_data auth_data;
++	long ret = -1;
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
++
++	switch (abi) {
++	case AUTH_IOCTL_ABI_ARM32:
++		ret = copy_from_user(&auth_data,
++				(void __user *)compat_ptr((compat_uptr_t)uarg),
++				sizeof(struct auth_ctrl_data));
++		break;
++	case AUTH_IOCTL_ABI_AARCH64:
++		ret = copy_from_user(&auth_data, uarg, sizeof(struct auth_ctrl_data));
++		break;
++	default:
++		pr_err("[AUTH_CTRL] abi format error\n");
++		break;
++	}
++
++#pragma GCC diagnostic pop
++
++	if (ret) {
++		pr_err("[AUTH_RTG] %s copy user data failed\n", __func__);
++		return ret;
++	}
++
++	ret = do_auth_manipulate(&auth_data);
++	if (ret < 0) {
++		pr_err("[AUTH_CTRL] BASIC_AUTH_CTRL_OPERATION failed\n");
++		return ret;
++	}
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
++
++	switch (abi) {
++	case AUTH_IOCTL_ABI_ARM32:
++		ret = copy_to_user((void __user *)compat_ptr((compat_uptr_t)uarg),
++				&auth_data,
++				sizeof(struct auth_ctrl_data));
++		break;
++	case AUTH_IOCTL_ABI_AARCH64:
++		ret = copy_to_user(uarg, &auth_data, sizeof(struct auth_ctrl_data));
++		break;
++	default:
++		pr_err("[AUTH_CTRL] abi format error\n");
++		break;
++	}
++
++#pragma GCC diagnostic pop
++
++	if (ret) {
++		pr_err("[AUTH_RTG] %s copy user data failed\n", __func__);
++		return ret;
++	}
++
++	return 0;
++}
++
++long do_auth_ctrl_ioctl(int abi, struct file *file, unsigned int cmd, unsigned long arg)
++{
++	void __user *uarg = (void __user *)arg;
++	unsigned int func_cmd = _IOC_NR(cmd);
++
++	if (uarg == NULL) {
++		pr_err("%s: invalid user uarg\n", __func__);
++		return -EINVAL;
++	}
++
++	if (_IOC_TYPE(cmd) != AUTH_CTRL_IPC_MAGIG) {
++		pr_err("%s: authority ctrl magic fail, TYPE=%d\n",
++		       __func__, _IOC_TYPE(cmd));
++		return -EINVAL;
++	}
++
++	if (func_cmd >= AUTH_CTRL_MAX_NR) {
++		pr_err("%s: authority ctrl cmd error, cmd:%d\n",
++		       __func__, _IOC_TYPE(cmd));
++		return -EINVAL;
++	}
++
++	if (g_func_array[func_cmd])
++		return (*g_func_array[func_cmd])(abi, uarg);
++
++	return -EINVAL;
++}
++
++#define get_authority_flag(func_id)	(1 << (func_id - 1))
++
++static inline unsigned int get_true_uid(struct task_struct *p)
++{
++	if (!p)
++		return current_uid().val;	/* 5.10 code took a user_struct reference here and never dropped it */
++
++	return task_uid(p).val;
++}
++
++/*
++ * Return 1000 for both SYSTEM and ROOT
++ * Return current's uid if p is NULL
++ */
++static inline unsigned int get_authority_uid(struct task_struct *p)
++{
++	unsigned int uid = get_true_uid(p);
++
++	if (super_uid(uid))
++		uid = SUPER_UID;
++
++	return uid;
++}
++
++static unsigned int auth_flag(struct auth_struct *auth, unsigned int type)
++{
++	switch (type) {
++#ifdef CONFIG_RTG_AUTHORITY
++	case RTG_AUTH_FLAG:
++		return auth->rtg_auth_flag;
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	case QOS_AUTH_FLAG:
++		return auth->qos_auth_flag;
++#endif
++	default:
++		pr_err("[AUTH_CTRL] not valid auth type\n");
++		return INVALIED_AUTH_FLAG;
++	}
++}
++
++bool check_authorized(unsigned int func_id, unsigned int type)
++{
++	bool authorized = false;
++	struct auth_struct *auth;
++	unsigned int af = get_authority_flag(func_id);
++	unsigned int uid = get_authority_uid(NULL);
++	unsigned int tgid = task_tgid_nr(current);
++
++	mutex_lock(&ua_idr_mutex);
++	if (!ua_idr) {
++		mutex_unlock(&ua_idr_mutex);
++		return authorized;
++	}
++
++	auth = (struct auth_struct *)idr_find(ua_idr, tgid);
++	if (!auth) {
++		if (uid != SUPER_UID) {
++			mutex_unlock(&ua_idr_mutex);
++			return authorized;
++		} else if (init_super_authority(tgid)) {
++			mutex_unlock(&ua_idr_mutex);
++			return authorized;
++		}
++
++		//the auth must exist
++		auth = (struct auth_struct *)idr_find(ua_idr, tgid);
++		if (!auth)
++			return authorized;
++	}
++
++	get_auth_struct(auth);
++	mutex_unlock(&ua_idr_mutex);
++
++	mutex_lock(&auth->mutex);
++	if (auth->status == AUTH_STATUS_DEAD) {
++		mutex_unlock(&auth->mutex);
++		put_auth_struct(auth);
++		return authorized;
++	}
++	if (auth && (auth_flag(auth, type) & af))
++		authorized = true;
++
++	mutex_unlock(&auth->mutex);
++
++	put_auth_struct(auth);
++
++	return authorized;
++}
++
++/*
++ * Return authority info for given task
++ * return current's auth if p is NULL
++ * refcount will inc if this call return the valid auth
++ * make sure to call put_auth_struct before the calling end
++ */
++struct auth_struct *get_authority(struct task_struct *p)
++{
++	unsigned int tgid;
++	struct auth_struct *auth;
++
++	tgid = (p == NULL ? current->tgid : p->tgid);
++
++	mutex_lock(&ua_idr_mutex);
++	auth = idr_find(ua_idr, tgid);
++	if (auth)
++		get_auth_struct(auth);
++
++	mutex_unlock(&ua_idr_mutex);
++
++	return auth;
++}
++
++long proc_auth_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_auth_ctrl_ioctl(AUTH_IOCTL_ABI_AARCH64, file, cmd, arg);
++}
++
++#ifdef CONFIG_COMPAT
++long proc_auth_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_auth_ctrl_ioctl(AUTH_IOCTL_ABI_ARM32, file, cmd,
++				(unsigned long)(compat_ptr((compat_uptr_t)arg)));
++}
++#endif
++
++static const struct file_operations auth_ctrl_fops = {
++	.owner		= THIS_MODULE,
++	.unlocked_ioctl = proc_auth_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl   = proc_auth_compat_ioctl,
++#endif
++};
++
++static struct miscdevice auth_ctrl_device = {
++	.minor		= MISC_DYNAMIC_MINOR,
++	.name		= "auth_ctrl",
++	.fops		= &auth_ctrl_fops,
++};
++
++static __init int auth_ctrl_init_module(void)
++{
++	int err;
++
++	err = misc_register(&auth_ctrl_device);
++	if (err < 0) {
++		pr_err("auth_ctrl register failed\n");
++		return err;
++	}
++
++	pr_info("auth_ctrl init success\n");
++
++	BUG_ON(init_ua_idr());
++
++#ifdef CONFIG_QOS_CTRL
++	init_qos_ctrl();
++#endif
++
++	init_sched_auth_debug_procfs();
++
++	return 0;
++}
++
++static void auth_ctrl_exit_module(void)
++{
++	remove_authority_control();
++	misc_deregister(&auth_ctrl_device);
++}
++
++/* module entry points */
++module_init(auth_ctrl_init_module);
++module_exit(auth_ctrl_exit_module);
++
++MODULE_LICENSE("GPL v2");
++
+diff --git a/drivers/auth_ctl/auth_ctrl.h b/drivers/auth_ctl/auth_ctrl.h
+new file mode 100644
+index 000000000..e55c39abe
+--- /dev/null
++++ b/drivers/auth_ctl/auth_ctrl.h
+@@ -0,0 +1,52 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * drivers/auth_ctl/auth_ctrl.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ *
++ */
++
++#ifndef __AUTH_CTRL_H
++#define __AUTH_CTRL_H
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++#include <linux/spinlock.h>
++#include <linux/list.h>
++#include <linux/refcount.h>
++
++#include <linux/sched/qos_ctrl.h>
++
++struct auth_struct {
++	struct mutex mutex;
++	refcount_t usage;
++	unsigned int status;
++#ifdef CONFIG_RTG_AUTHORITY
++	unsigned int rtg_auth_flag;
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	unsigned int qos_auth_flag;
++#endif
++#ifdef CONFIG_QOS_CTRL
++	unsigned int num[NR_QOS];
++	struct list_head tasks[NR_QOS];
++#endif
++};
++
++/*
++ * for debug fs
++ */
++struct idr *get_auth_ctrl_idr(void);
++struct mutex *get_auth_idr_mutex(void);
++
++#ifdef CONFIG_AUTH_QOS_DEBUG
++int __init init_sched_auth_debug_procfs(void);
++#else
++static inline int init_sched_auth_debug_procfs(void)
++{
++	return 0;
++}
++#endif
++
++#endif /* __AUTH_CTRL_H */
++
+diff --git a/drivers/auth_ctl/qos_ctrl.c b/drivers/auth_ctl/qos_ctrl.c
+new file mode 100644
+index 000000000..cdc43875b
+--- /dev/null
++++ b/drivers/auth_ctl/qos_ctrl.c
+@@ -0,0 +1,800 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * drivers/auth_ctl/auth_ctrl.c
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ *
++ */
++#include <linux/sched.h>
++#include <linux/list.h>
++#include <linux/mutex.h>
++#include <linux/stop_machine.h>
++#include <linux/miscdevice.h>
++#include <linux/compat.h>
++#include <linux/sched/auth_ctrl.h>
++#include <linux/sched/rtg_auth.h>
++#include <linux/sched/qos_ctrl.h>
++#include <linux/sched/qos_auth.h>
++#include <uapi/linux/sched/types.h>
++
++#include "auth_ctrl.h"
++#include "qos_ctrl.h"
++
++typedef long (*qos_ctrl_func)(int abi, void __user *uarg);
++
++static long ctrl_qos_operation(int abi, void __user *uarg);
++static long ctrl_qos_policy(int abi, void __user *uarg);
++
++#define QOS_LEVEL_SET_MAX 5
++
++static qos_ctrl_func g_func_array[QOS_CTRL_MAX_NR] = {
++	NULL, /* reserved */
++	ctrl_qos_operation,
++	ctrl_qos_policy,
++};
++
++static struct qos_policy_map qos_policy_array[QOS_POLICY_MAX_NR];
++
++void remove_qos_tasks(struct auth_struct *auth)
++{
++	int i;
++	struct qos_task_struct *tmp, *next;
++	struct task_struct *p;
++
++	mutex_lock(&auth->mutex);
++	for (i = QOS_POLICY_MIN_LEVEL; i < NR_QOS; ++i) {
++		list_for_each_entry_safe(tmp, next, &auth->tasks[i], qos_list) {
++			p = container_of(tmp, struct task_struct, qts);
++			if (!list_empty(&tmp->qos_list)) {
++				list_del_init(&tmp->qos_list);
++				tmp->in_qos = NO_QOS;
++				put_task_struct(p);
++			}
++		}
++	}
++	mutex_unlock(&auth->mutex);
++}
++
++static void init_sched_attr(struct sched_attr *attr)
++{
++	memset(attr, 0, sizeof(struct sched_attr));
++}
++
++static inline bool is_system(unsigned int uid)
++{
++	return uid == SYSTEM_UID;
++}
++
++/* This function must be called when p is valid. That means the p's refcount must exist */
++static int sched_set_task_qos_attr(struct task_struct *p, int level, int status)
++{
++	struct qos_policy_item *item;
++	struct qos_policy_map *policy_map;
++	struct sched_attr attr;
++
++	read_lock(&qos_policy_array[status].lock);
++	if (!qos_policy_array[status].initialized) {
++		pr_err("[QOS_CTRL] dirty qos policy, pid=%d, uid=%d, status=%d\n",
++		       p->pid, p->cred->uid.val, status);
++		read_unlock(&qos_policy_array[status].lock);
++		return -DIRTY_QOS_POLICY;
++	}
++
++	policy_map = &qos_policy_array[status];
++	item = &policy_map->levels[level];
++
++	init_sched_attr(&attr);
++	attr.size			= sizeof(struct sched_attr);
++	attr.sched_policy		= SCHED_NORMAL;
++
++	if (policy_map->policy_flag & QOS_FLAG_NICE)
++		attr.sched_nice = item->nice;
++
++	/*
++	 * Linux 7.x has no latency_nice (EEVDF replaced it): that part of the policy is ignored. The uclamp values,
++	 * which the 5.10 driver never applied, are passed on instead: HarmonyOS's policy table boosts its UI and render
++	 * threads with uclamp_min.
++	 */
++	if (policy_map->policy_flag & QOS_FLAG_UCLAMP) {
++		attr.sched_flags |= SCHED_FLAG_UTIL_CLAMP_MIN | SCHED_FLAG_UTIL_CLAMP_MAX;
++		attr.sched_util_min = clamp(item->uclamp_min, 0, (int)SCHED_CAPACITY_SCALE);
++		attr.sched_util_max = clamp(item->uclamp_max, 0, (int)SCHED_CAPACITY_SCALE);
++		if (attr.sched_util_max < attr.sched_util_min)
++			attr.sched_util_max = SCHED_CAPACITY_SCALE;
++	}
++
++	if ((policy_map->policy_flag & QOS_FLAG_RT) && item->rt_sched_priority) {
++		attr.sched_policy = SCHED_FIFO;
++		attr.sched_flags |= SCHED_FLAG_RESET_ON_FORK;
++		attr.sched_priority = item->rt_sched_priority;
++	}
++
++	read_unlock(&qos_policy_array[status].lock);
++
++	if (unlikely(p->flags & PF_EXITING)) {
++		pr_info("[QOS_CTRL] dying task, no need to set qos\n");
++		return -THREAD_EXITING;
++	}
++
++	return sched_setattr_nocheck(p, &attr);
++}
++
++/*
++ * Switch qos mode when status changed.
++ * Lock auth before calling this function
++ */
++void qos_switch(struct auth_struct *auth, int target_status)
++{
++	int i;
++	int ret;
++	struct task_struct *task;
++	struct qos_task_struct *qts;
++
++	if (!auth) {
++		pr_err("[QOS_CTRL] auth no exist, qos switch failed\n");
++		return;
++	}
++
++	lockdep_assert_held(&auth->mutex);
++
++	if (auth->status == target_status) {
++		pr_info("[QOS_CTRL] same status, no need to switch qos\n");
++		return;
++	}
++
++	for (i = QOS_POLICY_MIN_LEVEL; i < NR_QOS; ++i) {
++		list_for_each_entry(qts, &auth->tasks[i], qos_list) {
++			task = container_of(qts, struct task_struct, qts);
++			ret = sched_set_task_qos_attr(task, i, target_status);
++			if (ret)
++				pr_err("[QOS_CTRL] set qos attr failed, qos switch failed\n");
++		}
++	}
++}
++
++static int qos_insert_task(struct task_struct *p, struct list_head *head, unsigned int level)
++{
++	struct qos_task_struct *qts = &p->qts;
++
++	if (qts->in_qos > NO_QOS) {
++		pr_err("[QOS_CTRL] qos apply still active, no duplicate add\n");
++		return -PID_DUPLICATE;
++	}
++
++	if (likely(list_empty(&qts->qos_list))) {
++		get_task_struct(p);
++		list_add(&qts->qos_list, head);
++		qts->in_qos = level;
++	}
++
++	return 0;
++}
++
++static int qos_remove_task(struct task_struct *p)
++{
++	struct qos_task_struct *qts = (struct qos_task_struct *) &p->qts;
++
++	if (qts->in_qos == NO_QOS) {
++		pr_err("[QOS_CTRL] task not in qos, no need to remove\n");
++		return -PID_NOT_EXIST;
++	}
++
++	if (likely(!list_empty(&qts->qos_list))) {
++		list_del_init(&qts->qos_list);
++		qts->in_qos = NO_QOS;
++		put_task_struct(p);
++	}
++
++	return 0;
++}
++
++static inline bool super_user(struct task_struct *p)
++{
++	return super_uid(task_uid(p).val);
++}
++
++/*
++ * judge permission for changing tasks' qos
++ */
++static bool can_change_qos(struct task_struct *p, unsigned int qos_level)
++{
++	struct auth_struct *auth;
++	auth = get_authority(p);
++	/* just system & root user can set(be setted) high qos level */
++	if (!auth || (auth && !super_user(p) && qos_level > QOS_LEVEL_SET_MAX)) {
++		pr_err("[QOS_CTRL] %d have no permission to change qos\n", p->pid);
++		return false;
++	}
++
++	return true;
++}
++
++int qos_apply(struct qos_ctrl_data *data)
++{
++	unsigned int level = data->level;
++	struct auth_struct *auth;
++	struct task_struct *p;
++	struct qos_task_struct *qts;
++	int pid = data->pid;
++	int ret;
++
++	if (level >= NR_QOS || level == NO_QOS) {
++		pr_err("[QOS_CTRL] no this qos level, qos apply failed\n");
++		ret = -ARG_INVALID;
++		goto out;
++	}
++
++	p = find_get_task_by_vpid((pid_t)pid);
++	if (unlikely(!p)) {
++		pr_err("[QOS_CTRL] no matching task for this pid, qos apply failed\n");
++		ret = -ESRCH;
++		goto out;
++	}
++
++	if (unlikely(p->flags & PF_EXITING)) {
++		pr_info("[QOS_CTRL] dying task, no need to set qos\n");
++		ret = -THREAD_EXITING;
++		goto out_put_task;
++	}
++
++	if (!can_change_qos(current, level)) {
++		pr_err("[QOS_CTRL] QOS apply not permit\n");
++		ret = -ARG_INVALID;
++		goto out_put_task;
++	}
++
++	auth = get_authority(p);
++	if (!auth) {
++		pr_err("[QOS_CTRL] no auth data for pid=%d(%s), qos apply failed\n",
++		       p->tgid, p->comm);
++		ret = -PID_NOT_FOUND;
++		goto out_put_task;
++	}
++
++	mutex_lock(&auth->mutex);
++	if (auth->status == AUTH_STATUS_DEAD) {
++		pr_err("[QOS_CTRL] this auth data has been deleted\n");
++		ret = -INVALID_AUTH;
++		goto out_unlock;
++	}
++
++	if (auth->num[level] >= QOS_NUM_MAX) {
++		pr_err("[QOS_CTRL] qos num exceeds limit, cached only\n");
++		ret = -QOS_THREAD_NUM_EXCEED_LIMIT;
++		goto out_unlock;
++	}
++
++	qts = (struct qos_task_struct *) &p->qts;
++
++	if (rt_task(p) && qts->in_qos == NO_QOS) {
++		pr_err("[QOS_CTRL] can not apply qos for native rt task\n");
++		ret = -ALREADY_RT_TASK;
++		goto out_unlock;
++	}
++
++	/* effective qos must in range [NO_QOS, NR_QOS) */
++	if (qts->in_qos != NO_QOS) {
++		if (qts->in_qos == level) {
++			ret = 0;
++			goto out_unlock;
++		}
++
++		--auth->num[qts->in_qos];
++		qos_remove_task(p);
++	}
++
++	ret = qos_insert_task(p, &auth->tasks[level], level);
++	if (ret < 0) {
++		pr_err("[QOS_CTRL] insert task to qos list %d failed\n", level);
++		goto out_unlock;
++	}
++
++	++auth->num[level];
++
++	ret = sched_set_task_qos_attr(p, level, auth->status);
++	if (ret) {
++		pr_err("[QOS_CTRL] set qos_level %d for thread %d on status %d failed\n",
++		       level, p->pid, auth->status);
++		--auth->num[level];
++		qos_remove_task(p);
++	}
++
++out_unlock:
++	mutex_unlock(&auth->mutex);
++	put_auth_struct(auth);
++out_put_task:
++	put_task_struct(p);
++out:
++	return ret;
++}
++
++int qos_leave(struct qos_ctrl_data *data)
++{
++	unsigned int level;
++	struct auth_struct *auth;
++	struct task_struct *p;
++	struct qos_task_struct *qts;
++	int pid = data->pid;
++	int ret;
++
++	p = find_get_task_by_vpid((pid_t)pid);
++	if (!p) {
++		pr_err("[QOS_CTRL] no matching task for this pid, qos apply failed\n");
++		ret = -ESRCH;
++		goto out;
++	}
++
++	if (unlikely(p->flags & PF_EXITING)) {
++		pr_info("[QOS_CTRL] dying task, no need to set qos\n");
++		ret = -THREAD_EXITING;
++		goto out_put_task;
++	}
++
++	auth = get_authority(p);
++	if (!auth) {
++		pr_err("[QOS_CTRL] no auth data for pid=%d(%s), qos stop failed\n",
++		       p->tgid, p->comm);
++		ret = -PID_NOT_FOUND;
++		goto out_put_task;
++	}
++
++	mutex_lock(&auth->mutex);
++
++	qts = (struct qos_task_struct *) &p->qts;
++
++	level = qts->in_qos;
++	if (level == NO_QOS) {
++		pr_err("[QOS_CTRL] task not in qos list, qos stop failed\n");
++		ret = -ARG_INVALID;
++		goto out_unlock;
++	}
++
++	if (!can_change_qos(current, 0)) {
++		pr_err("[QOS_CTRL] apply for others not permit\n");
++		ret = -ARG_INVALID;
++		goto out_unlock;
++	}
++
++	if (auth->status == AUTH_STATUS_DEAD) {
++		pr_err("[QOS_CTRL] this auth data has been deleted\n");
++		ret = -INVALID_AUTH;
++		goto out_unlock;
++	}
++
++	ret = qos_remove_task(p);
++	if (ret < 0) {
++		pr_err("[QOS_CTRL] remove task from qos list %d failed\n", level);
++		goto out_unlock;
++	}
++
++	--auth->num[level];
++
++	/*
++	 * NO NEED to judge whether current status is AUTH_STATUS_DISABLE.
++	 * In the auth destoring context, the removing of thread's sched attr was protected by
++	 * auth->mutex, AUTH_STATUS_DISABLED will never appear here.
++	 *
++	 * The second param 3 means nothing, actually you can use any valid level here, cause the
++	 * policy matching AUTH_STATUS_DISABLED has default parameters for all qos level, which can
++	 * keep a powerful thread to behave like a ordinary thread.
++	 */
++	ret = sched_set_task_qos_attr(p, 3, AUTH_STATUS_DISABLED);
++	if (ret)
++		pr_err("[QOS_CTRL] set qos_level %d for thread %d on status %d to default failed\n",
++		       level, p->pid, auth->status);
++
++out_unlock:
++	mutex_unlock(&auth->mutex);
++	put_auth_struct(auth);
++out_put_task:
++	put_task_struct(p);
++out:
++	return ret;
++}
++
++int qos_get(struct qos_ctrl_data *data)
++{
++	struct task_struct *p;
++	struct qos_task_struct *qts;
++	int pid = data->pid;
++	int ret = 0;
++
++	p = find_get_task_by_vpid((pid_t)pid);
++	if (unlikely(!p)) {
++		pr_err("[QOS_CTRL] no matching task for this pid, qos get failed\n");
++		ret = -ESRCH;
++		goto out;
++	}
++
++	if (unlikely(p->flags & PF_EXITING)) {
++		pr_info("[QOS_CTRL] dying task, no need to set qos\n");
++		ret = -THREAD_EXITING;
++		goto out_put_task;
++	}
++
++	qts = (struct qos_task_struct *) &p->qts;
++	data->qos = qts->in_qos;
++
++out_put_task:
++	put_task_struct(p);
++out:
++	return ret;
++}
++
++void init_task_qos(struct task_struct *p)
++{
++	struct qos_task_struct *qts = (struct qos_task_struct *) &p->qts;
++
++	INIT_LIST_HEAD(&qts->qos_list);
++	qts->in_qos = NO_QOS;
++}
++
++/*
++ * Remove statistic info in auth when task exit
++ */
++void sched_exit_qos_list(struct task_struct *p)
++{
++	struct auth_struct *auth;
++	struct qos_task_struct *qts = (struct qos_task_struct *) &p->qts;
++
++	/*
++	 * For common tasks(the vast majority):
++	 * skip get authority, fast return here.
++	 *
++	 * For qos tasks:
++	 * If contend with auth_delete() happens,
++	 * 1. function return here, auth_delete() will do the clean up
++	 * 2. function go on, either no auth return, either do clean up here
++	 * Both cases guarantee data synchronization
++	 */
++	if (likely(qts->in_qos == NO_QOS))
++		return;
++
++	auth = get_authority(p);
++	if (!auth)
++		goto out;
++
++	mutex_lock(&auth->mutex);
++	if (qts->in_qos == NO_QOS) {
++		mutex_unlock(&auth->mutex);
++		goto out_put_auth;
++	}
++	--auth->num[qts->in_qos];
++	list_del_init(&qts->qos_list);
++	qts->in_qos = NO_QOS;
++	put_task_struct(p);
++	mutex_unlock(&auth->mutex);
++
++out_put_auth:
++	put_auth_struct(auth);
++out:
++	return;
++}
++
++typedef int (*qos_manipulate_func)(struct qos_ctrl_data *data);
++
++static qos_manipulate_func qos_func_array[QOS_OPERATION_CMD_MAX_NR] = {
++	NULL,
++	qos_apply,  //1
++	qos_leave,
++	qos_get,
++};
++
++static long do_qos_manipulate(struct qos_ctrl_data *data)
++{
++	long ret = 0;
++	unsigned int type = data->type;
++
++	if (type <= 0 || type >= QOS_OPERATION_CMD_MAX_NR) {
++		pr_err("[QOS_CTRL] CMD_ID_QOS_MANIPULATE type not valid\n");
++		return -ARG_INVALID;
++	}
++
++	if (qos_func_array[type])
++		ret = (long)(*qos_func_array[type])(data);
++
++	return ret;
++}
++
++static long ctrl_qos_operation(int abi, void __user *uarg)
++{
++	struct qos_ctrl_data qos_data;
++	int ret = -1;
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
++
++	switch (abi) {
++	case QOS_IOCTL_ABI_ARM32:
++		ret = copy_from_user(&qos_data,
++				(void __user *)compat_ptr((compat_uptr_t)uarg),
++				sizeof(struct qos_ctrl_data));
++		break;
++	case QOS_IOCTL_ABI_AARCH64:
++		ret = copy_from_user(&qos_data, uarg, sizeof(struct qos_ctrl_data));
++		break;
++	default:
++		pr_err("[QOS_CTRL] abi format error\n");
++		break;
++	}
++
++#pragma GCC diagnostic pop
++
++	if (ret) {
++		pr_err("[QOS_CTRL] %s copy user data failed\n", __func__);
++		return ret;
++	}
++
++	ret = do_qos_manipulate(&qos_data);
++	if (ret < 0) {
++		pr_err("[QOS_CTRL] CMD_ID_QOS_MANIPULATE failed\n");
++		return ret;
++	}
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
++
++	switch (abi) {
++	case QOS_IOCTL_ABI_ARM32:
++		ret = copy_to_user((void __user *)compat_ptr((compat_uptr_t)uarg),
++				&qos_data, sizeof(struct qos_ctrl_data));
++		break;
++	case QOS_IOCTL_ABI_AARCH64:
++		ret = copy_to_user(uarg, &qos_data, sizeof(struct qos_ctrl_data));
++		break;
++	default:
++		pr_err("[QOS_CTRL] abi format error\n");
++		break;
++	}
++
++#pragma GCC diagnostic pop
++
++	if (ret) {
++		pr_err("[QOS_CTRL] %s copy to user failed\n", __func__);
++		return ret;
++	}
++	return 0;
++}
++
++#define MAX_LATENCY_NICE	19
++#define MIN_LATENCY_NICE	-20
++
++static inline bool valid_nice(int nice)
++{
++	return nice >= MIN_NICE && nice <= MAX_NICE;
++}
++
++static inline bool valid_latency_nice(int latency_nice)
++{
++	return latency_nice >= MIN_LATENCY_NICE && latency_nice <= MAX_LATENCY_NICE;
++}
++
++static inline bool valid_uclamp(int uclamp_min, int uclamp_max)
++{
++	if (uclamp_min > uclamp_max)
++		return false;
++	if (uclamp_max > SCHED_CAPACITY_SCALE)
++		return false;
++
++	return true;
++}
++
++static inline bool valid_rt(int sched_priority)
++{
++	if (sched_priority > MAX_RT_PRIO - 1 || sched_priority < 0)
++		return false;
++
++	return true;
++}
++
++static bool valid_qos_flag(unsigned int qos_flag)
++{
++	if (qos_flag & ~QOS_FLAG_ALL)
++		return false;
++
++	return true;
++}
++
++static inline bool valid_qos_item(struct qos_policy_datas *datas)
++{
++	int i;
++	int type = datas->policy_type;
++	struct qos_policy_data *data;
++
++	if (type <= 0 || type >= QOS_POLICY_MAX_NR) {
++		pr_err("[QOS_CTRL] not valid qos policy type, policy change failed\n");
++		goto out_failed;
++	}
++
++	if (!valid_qos_flag(datas->policy_flag)) {
++		pr_err("[QOS_CTRL] not valid qos flag, policy change failed\n");
++		goto out_failed;
++	}
++
++	/* check user space qos polcicy data, level 0 reserved */
++	for (i = 0; i < NR_QOS; ++i) {
++		data = &datas->policys[i];
++
++		if (!valid_nice(data->nice)) {
++			pr_err("[QOS_CTRL] invalid nice, policy change failed\n");
++			goto out_failed;
++		}
++
++		if (!valid_latency_nice(data->latency_nice)) {
++			pr_err("[QOS_CTRL] invalid latency_nice, policy change failed\n");
++			goto out_failed;
++		}
++
++		if (!valid_uclamp(data->uclamp_min, data->uclamp_max)) {
++			pr_err("[QOS_CTRL] invalid uclamp, policy change failed\n");
++			goto out_failed;
++		}
++
++		if (!valid_rt(data->rt_sched_priority)) {
++			pr_err("[QOS_CTRL] invalid rt, policy change failed\n");
++			goto out_failed;
++		}
++	}
++
++	return true;
++
++out_failed:
++	pr_err("[QOS_CTRL] not valid qos policy params\n");
++	return false;
++}
++
++static long do_qos_policy_change(struct qos_policy_datas *datas)
++{
++	long ret = 0;
++	int i;
++	struct qos_policy_item *item;
++	struct qos_policy_data *data;
++	int type = datas->policy_type;
++
++	if (type >= QOS_POLICY_MAX_NR) {
++		pr_err("[QOS_CTRL] not valid policy type\n");
++		goto out_failed;
++	}
++
++	if (!valid_qos_item(datas))
++		goto out_failed;
++
++	write_lock(&qos_policy_array[type].lock);
++	for (i = QOS_POLICY_MIN_LEVEL; i < NR_QOS; ++i) {
++		item = &qos_policy_array[type].levels[i];
++
++		/* user space policy params */
++		data = &datas->policys[i];
++
++		item->nice = data->nice;
++		item->latency_nice = data->latency_nice;
++		item->uclamp_min = data->uclamp_min;
++		item->uclamp_max = data->uclamp_max;
++		/* only specific qos level could use SCHED_FIFO */
++		item->rt_sched_priority = (i < MIN_RT_QOS_LEVEL) ? 0 :
++					  data->rt_sched_priority;
++	}
++	qos_policy_array[type].policy_flag = datas->policy_flag;
++	qos_policy_array[type].initialized = true;
++	write_unlock(&qos_policy_array[type].lock);
++
++	return ret;
++
++out_failed:
++	return -ARG_INVALID;
++}
++
++static long ctrl_qos_policy(int abi, void __user *uarg)
++{
++	struct qos_policy_datas policy_datas;
++	long ret = -1;
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
++
++	switch (abi) {
++	case QOS_IOCTL_ABI_ARM32:
++		ret = copy_from_user(&policy_datas,
++				(void __user *)compat_ptr((compat_uptr_t)uarg),
++				sizeof(struct qos_policy_datas));
++		break;
++	case QOS_IOCTL_ABI_AARCH64:
++		ret = copy_from_user(&policy_datas, uarg, sizeof(struct qos_policy_datas));
++		break;
++	default:
++		pr_err("[QOS_CTRL] abi format error\n");
++		break;
++	}
++
++#pragma GCC diagnostic pop
++
++	if (ret) {
++		pr_err("[QOS_RTG] %s copy user data failed\n", __func__);
++		return ret;
++	}
++
++	return do_qos_policy_change(&policy_datas);
++}
++
++long do_qos_ctrl_ioctl(int abi, struct file *file, unsigned int cmd, unsigned long arg)
++{
++	void __user *uarg = (void __user *)arg;
++	unsigned int func_cmd = _IOC_NR(cmd);
++
++	if (uarg == NULL) {
++		return -EINVAL;
++	}
++
++	if (_IOC_TYPE(cmd) != QOS_CTRL_IPC_MAGIG) {
++		return -EINVAL;
++	}
++
++	if (func_cmd >= QOS_CTRL_MAX_NR) {
++		return -EINVAL;
++	}
++
++#ifdef CONFIG_QOS_AUTHORITY
++	if (!check_authorized(func_cmd, QOS_AUTH_FLAG)) {
++		return -PID_NOT_AUTHORIZED;
++	}
++#endif
++
++	if (g_func_array[func_cmd])
++		return (*g_func_array[func_cmd])(abi, uarg);
++
++	return -EINVAL;
++}
++
++static void init_qos_policy_array(void)
++{
++	int i;
++
++	/* index 0 reserved */
++	for (i = 1; i < QOS_POLICY_MAX_NR; ++i)
++		rwlock_init(&qos_policy_array[i].lock);
++
++	pr_info("[QOS_CTRL] lock in qos policy initialized\n");
++}
++
++/*
++ * HarmonyOS 5 opens /dev/qos_sched_ctrl as well as /proc/thread-self/sched_qos_ctrl: both take the same ioctls (the
++ * pid in qos_ctrl_data says which thread, 0 or the caller's tid for itself).
++ */
++static long qos_dev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_qos_ctrl_ioctl(QOS_IOCTL_ABI_AARCH64, file, cmd, arg);
++}
++
++#ifdef CONFIG_COMPAT
++static long qos_dev_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_qos_ctrl_ioctl(QOS_IOCTL_ABI_ARM32, file, cmd,
++				 (unsigned long)(compat_ptr((compat_uptr_t)arg)));
++}
++#endif
++
++static const struct file_operations qos_dev_fops = {
++	.owner		= THIS_MODULE,
++	.unlocked_ioctl	= qos_dev_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl	= qos_dev_compat_ioctl,
++#endif
++};
++
++static struct miscdevice qos_sched_ctrl_device = {
++	.minor	= MISC_DYNAMIC_MINOR,
++	.name	= "qos_sched_ctrl",
++	.fops	= &qos_dev_fops,
++	.mode	= 0666,
++};
++
++int __init init_qos_ctrl(void)
++{
++	init_qos_policy_array();
++
++	if (misc_register(&qos_sched_ctrl_device))
++		pr_err("[QOS_CTRL] /dev/qos_sched_ctrl register failed\n");
++
++	return 0;
++}
++
+diff --git a/drivers/auth_ctl/qos_ctrl.h b/drivers/auth_ctl/qos_ctrl.h
+new file mode 100644
+index 000000000..2d5fc0b6c
+--- /dev/null
++++ b/drivers/auth_ctl/qos_ctrl.h
+@@ -0,0 +1,44 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * drivers/auth_ctl/qos_ctrl.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ *
++ */
++
++#ifndef __QOS_CTRL_H
++#define __QOS_CTRL_H
++
++#include "../../kernel/sched/sched.h"
++
++#include <linux/sched/qos_ctrl.h>
++
++/* min qos level used in kernel space, begin index for LOOP */
++#define QOS_POLICY_MIN_LEVEL 0
++
++/* latency_nice never reached mainline; keep the 5.10 range for validating policies from userspace */
++#ifndef MIN_LATENCY_NICE
++#define MIN_LATENCY_NICE	-20
++#define MAX_LATENCY_NICE	19
++#endif
++
++struct qos_policy_item {
++	int nice;
++	int latency_nice;
++	int uclamp_min;
++	int uclamp_max;
++	int rt_sched_priority;
++	int policy;
++};
++
++struct qos_policy_map {
++	rwlock_t lock;
++	bool initialized;
++	unsigned int policy_flag;
++	struct qos_policy_item levels[NR_QOS];
++};
++
++int __init init_qos_ctrl(void);
++
++#endif /* __OQS_CTRL_H */
++
+diff --git a/drivers/clk/samsung/clk-exynos8895.c b/drivers/clk/samsung/clk-exynos8895.c
+index 259481c42..a0e5b7071 100644
+--- a/drivers/clk/samsung/clk-exynos8895.c
++++ b/drivers/clk/samsung/clk-exynos8895.c
+@@ -2247,10 +2247,15 @@ static const struct samsung_gate_clock peric0_gate_clks[] __initconst = {
+ 	     "mout_peric0_bus_user",
+ 	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_PMU_PERIC0_IPCLKPORT_PCLK,
+ 	     21, 0, 0),
++	/*
++	 * The PWM's register clock. Its timers count from OSCCLK, which is
++	 * what its node names as the "timers" clock, so nothing claims this
++	 * gate: keep it on, a PWM register access hangs the bus without it.
++	 */
+ 	GATE(CLK_GOUT_PERIC0_PWM_I_PCLK_S0, "gout_peric0_pwm_i_pclk_s0",
+ 	     "mout_peric0_bus_user",
+ 	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0,
+-	     21, 0, 0),
++	     21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_PERIC0_RSTNSYNC_CLK_PERIC0_BUSP_CLK,
+ 	     "gout_peric0_rstnsync_clk_peric0_busp_clk",
+ 	     "mout_peric0_bus_user",
 diff --git a/drivers/gpu/drm/drm_auth.c b/drivers/gpu/drm/drm_auth.c
 index e5013b870..65c28ab42 100644
 --- a/drivers/gpu/drm/drm_auth.c
@@ -1247,7 +2985,7 @@ index 899c179fb..0bfafad69 100644
  	if (err)
  		return err;
 diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
-index e98b4e106..9e45e56a1 100644
+index e98b4e106..f4e329db0 100644
 --- a/drivers/input/touchscreen/stmfts.c
 +++ b/drivers/input/touchscreen/stmfts.c
 @@ -108,6 +108,9 @@ struct stmfts_data {
@@ -1260,7 +2998,117 @@ index e98b4e106..9e45e56a1 100644
  };
  
  static int stmfts_brightness_set(struct led_classdev *led_cdev,
-@@ -839,6 +842,15 @@ static int stmfts_probe(struct i2c_client *client)
+@@ -147,7 +150,7 @@ static enum led_brightness stmfts_brightness_get(struct led_classdev *led_cdev)
+  * We can't simply use i2c_smbus_read_i2c_block_data because we
+  * need to read 256 bytes, which exceeds the 255-byte SMBus block limit.
+  */
+-static int stmfts_read_events(struct stmfts_data *sdata)
++static int __maybe_unused stmfts_read_events(struct stmfts_data *sdata)
+ {
+ 	u8 cmd = STMFTS_READ_ALL_EVENT;
+ 	struct i2c_msg msgs[2] = {
+@@ -249,13 +252,10 @@ static void stmfts_report_key_event(struct stmfts_data *sdata, const u8 event[])
+ 	input_sync(sdata->input);
+ }
+ 
+-static void stmfts_parse_events(struct stmfts_data *sdata)
++/* returns false when the event stack is empty or a status event ends the batch */
++static bool stmfts_parse_event(struct stmfts_data *sdata, const u8 *event)
+ {
+-	int i;
+-
+-	for (i = 0; i < STMFTS_STACK_DEPTH; i++) {
+-		u8 *event = &sdata->data[i * STMFTS_EVENT_SIZE];
+-
++	{
+ 		switch (event[0]) {
+ 		case STMFTS_EV_CONTROLLER_READY:
+ 		case STMFTS_EV_SLEEP_OUT_CONTROLLER_READY:
+@@ -265,7 +265,7 @@ static void stmfts_parse_events(struct stmfts_data *sdata)
+ 
+ 		case STMFTS_EV_NO_EVENT:
+ 		case STMFTS_EV_DEBUG:
+-			return;
++			return false;
+ 		}
+ 
+ 		switch (event[0] & STMFTS_MASK_EVENT_ID) {
+@@ -300,24 +300,70 @@ static void stmfts_parse_events(struct stmfts_data *sdata)
+ 				"unknown event %#02x\n", event[0]);
+ 		}
+ 	}
++	return true;
++}
++
++#ifdef CONFIG_OHOS
++/*
++ * Read the stack one event at a time (READ_ONE_EVENT, 8 bytes) until it is empty, like the vendor driver, instead of
++ * all 32 slots (256 bytes) per interrupt: a finger moving produces one or two events per report, so this cuts the bus
++ * time per report from ~6 ms (400 kHz; ~23 ms at 100 kHz) to well under 1 ms. Anything left over keeps the
++ * level-triggered interrupt asserted and is read on the next round.
++ */
++static int stmfts_read_one_event(struct stmfts_data *sdata, u8 *buf)
++{
++	u8 cmd = STMFTS_READ_ONE_EVENT;
++	struct i2c_msg msgs[2] = {
++		{ .addr = sdata->client->addr, .len = 1, .buf = &cmd },
++		{ .addr = sdata->client->addr, .flags = I2C_M_RD, .len = STMFTS_EVENT_SIZE, .buf = buf },
++	};
++	int ret = i2c_transfer(sdata->client->adapter, msgs, ARRAY_SIZE(msgs));
++
++	if (ret < 0)
++		return ret;
++	return ret == ARRAY_SIZE(msgs) ? 0 : -EIO;
+ }
+ 
+ static irqreturn_t stmfts_irq_handler(int irq, void *dev)
+ {
+ 	struct stmfts_data *sdata = dev;
+-	int err;
++	int i, err;
++
++	guard(mutex)(&sdata->mutex);
++
++	for (i = 0; i < STMFTS_STACK_DEPTH; i++) {
++		err = stmfts_read_one_event(sdata, sdata->data);
++		if (unlikely(err)) {
++			dev_err(&sdata->client->dev, "failed to read event: %d\n", err);
++			break;
++		}
++		if (!stmfts_parse_event(sdata, sdata->data))
++			break;
++	}
++
++	return IRQ_HANDLED;
++}
++#else
++static irqreturn_t stmfts_irq_handler(int irq, void *dev)
++{
++	struct stmfts_data *sdata = dev;
++	int i, err;
+ 
+ 	guard(mutex)(&sdata->mutex);
+ 
+ 	err = stmfts_read_events(sdata);
+-	if (unlikely(err))
++	if (unlikely(err)) {
+ 		dev_err(&sdata->client->dev,
+ 			"failed to read events: %d\n", err);
+-	else
+-		stmfts_parse_events(sdata);
++		return IRQ_HANDLED;
++	}
++	for (i = 0; i < STMFTS_STACK_DEPTH; i++)
++		if (!stmfts_parse_event(sdata, &sdata->data[i * STMFTS_EVENT_SIZE]))
++			break;
+ 
+ 	return IRQ_HANDLED;
+ }
++#endif
+ 
+ static int stmfts_command(struct stmfts_data *sdata, const u8 cmd)
+ {
+@@ -839,6 +885,15 @@ static int stmfts_probe(struct i2c_client *client)
  
  	pm_runtime_enable(dev);
  	device_enable_async_suspend(dev);
@@ -1276,7 +3124,7 @@ index e98b4e106..9e45e56a1 100644
  
  	return 0;
  }
-@@ -882,6 +894,13 @@ static int stmfts_suspend(struct device *dev)
+@@ -882,6 +937,13 @@ static int stmfts_suspend(struct device *dev)
  {
  	struct stmfts_data *sdata = dev_get_drvdata(dev);
  
@@ -1290,13 +3138,14 @@ index e98b4e106..9e45e56a1 100644
  	stmfts_power_off(sdata);
  
  	return 0;
-@@ -890,8 +909,46 @@ static int stmfts_suspend(struct device *dev)
+@@ -890,8 +952,46 @@ static int stmfts_suspend(struct device *dev)
  static int stmfts_resume(struct device *dev)
  {
  	struct stmfts_data *sdata = dev_get_drvdata(dev);
 +	bool running;
 +	int err;
-+
+ 
+-	return stmfts_power_on(sdata);
 +#ifdef CONFIG_OHOS
 +	if (sdata->wake_armed) {
 +		sdata->wake_armed = false;
@@ -1307,8 +3156,7 @@ index e98b4e106..9e45e56a1 100644
 +	err = stmfts_power_on(sdata);
 +	if (err)
 +		return err;
- 
--	return stmfts_power_on(sdata);
++
 +	/*
 +	 * stmfts_power_on() leaves sensing off (as at probe). If the input
 +	 * device is still open, as on a phone whose userspace suspends with
@@ -2244,6 +4092,208 @@ index 0893fccd0..6737eafea 100644
  	ret = devm_add_action_or_reset(dev, max77865_charger_stop_poll, chg);
  	if (ret)
  		return ret;
+diff --git a/drivers/regulator/s2mpb02-regulator.c b/drivers/regulator/s2mpb02-regulator.c
+index 476f5569c..f300ff4e7 100644
+--- a/drivers/regulator/s2mpb02-regulator.c
++++ b/drivers/regulator/s2mpb02-regulator.c
+@@ -9,7 +9,9 @@
+  * Register layout from the Samsung vendor kernel (s2mpb02-private.h).
+  */
+ 
++#include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/leds.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/regmap.h>
+@@ -17,9 +19,30 @@
+ #include <linux/regulator/of_regulator.h>
+ 
+ #define S2MPB02_REG_ID			0x00
++#define S2MPB02_REG_B1CTRL1		0x0b
++#define S2MPB02_REG_B1CTRL2		0x0c
++#define S2MPB02_REG_B2CTRL1		0x0d
++#define S2MPB02_REG_B2CTRL2		0x0e
++#define S2MPB02_REG_BB1CTRL1		0x0f
++#define S2MPB02_REG_BB1CTRL2		0x10
++#define S2MPB02_REG_FLED_CTRL1		0x11
++#define S2MPB02_REG_FLED_CUR1		0x13
+ #define S2MPB02_REG_L1CTRL		0x1e	/* LDOn: 0x1d + n */
+ #define S2MPB02_REG_MAX			0x4f
+ 
++#define S2MPB02_FLED_ENABLE_MODE_MASK	0xc0
++#define S2MPB02_FLED_TORCH_ON		0xc0
++#define S2MPB02_FLED_LV_EN_MASK		BIT(3)
++#define S2MPB02_FLED_TORCH_CUR_MASK	0x0f
++
++#define S2MPB02_BUCK_VSEL_MASK		0xff
++#define S2MPB02_BUCK_ENABLE_MASK	0xc0
++#define S2MPB02_BUCK_MIN_UV		400000
++#define S2MPB02_BUCK_STEP_UV		6250
++#define S2MPB02_BB_MIN_UV		2600000
++#define S2MPB02_BB_STEP_UV		12500
++#define S2MPB02_BUCK_ENABLE_TIME_US	180
++
+ #define S2MPB02_LDO_VSEL_MASK		0x7f
+ #define S2MPB02_LDO_ENABLE_MASK		BIT(7)
+ #define S2MPB02_LDO_MIN_UV		600000
+@@ -79,12 +102,120 @@ static const struct regulator_desc s2mpb02_ldos[S2MPB02_NUM_LDOS] = {
+ 	S2MPB02_LDO(18, S2MPB02_LDO_STEP2_UV),
+ };
+ 
++static const struct regulator_desc s2mpb02_bucks[] = {
++	{
++		.name		= "buck1",
++		.of_match	= of_match_ptr("buck1"),
++		.regulators_node = of_match_ptr("regulators"),
++		.id		= S2MPB02_NUM_LDOS,
++		.ops		= &s2mpb02_ldo_ops,
++		.type		= REGULATOR_VOLTAGE,
++		.owner		= THIS_MODULE,
++		.min_uV		= S2MPB02_BUCK_MIN_UV,
++		.uV_step	= S2MPB02_BUCK_STEP_UV,
++		.n_voltages	= S2MPB02_BUCK_VSEL_MASK + 1,
++		.vsel_reg	= S2MPB02_REG_B1CTRL2,
++		.vsel_mask	= S2MPB02_BUCK_VSEL_MASK,
++		.enable_reg	= S2MPB02_REG_B1CTRL1,
++		.enable_mask	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_val	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_time	= S2MPB02_BUCK_ENABLE_TIME_US,
++		.ramp_delay	= 12000,
++	},
++	{
++		.name		= "buck2",
++		.of_match	= of_match_ptr("buck2"),
++		.regulators_node = of_match_ptr("regulators"),
++		.id		= S2MPB02_NUM_LDOS + 1,
++		.ops		= &s2mpb02_ldo_ops,
++		.type		= REGULATOR_VOLTAGE,
++		.owner		= THIS_MODULE,
++		.min_uV		= S2MPB02_BUCK_MIN_UV,
++		.uV_step	= S2MPB02_BUCK_STEP_UV,
++		.n_voltages	= S2MPB02_BUCK_VSEL_MASK + 1,
++		.vsel_reg	= S2MPB02_REG_B2CTRL2,
++		.vsel_mask	= S2MPB02_BUCK_VSEL_MASK,
++		.enable_reg	= S2MPB02_REG_B2CTRL1,
++		.enable_mask	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_val	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_time	= S2MPB02_BUCK_ENABLE_TIME_US,
++		.ramp_delay	= 12000,
++	},
++	{
++		.name		= "bb",
++		.of_match	= of_match_ptr("bb"),
++		.regulators_node = of_match_ptr("regulators"),
++		.id		= S2MPB02_NUM_LDOS + 2,
++		.ops		= &s2mpb02_ldo_ops,
++		.type		= REGULATOR_VOLTAGE,
++		.owner		= THIS_MODULE,
++		.min_uV		= S2MPB02_BB_MIN_UV,
++		.uV_step	= S2MPB02_BB_STEP_UV,
++		.n_voltages	= S2MPB02_BUCK_VSEL_MASK + 1,
++		.vsel_reg	= S2MPB02_REG_BB1CTRL2,
++		.vsel_mask	= S2MPB02_BUCK_VSEL_MASK,
++		.enable_reg	= S2MPB02_REG_BB1CTRL1,
++		.enable_mask	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_val	= S2MPB02_BUCK_ENABLE_MASK,
++		.enable_time	= S2MPB02_BUCK_ENABLE_TIME_US,
++		.ramp_delay	= 12000,
++	},
++};
++
+ static const struct regmap_config s2mpb02_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+ 	.max_register = S2MPB02_REG_MAX,
+ };
+ 
++struct s2mpb02_torch {
++	struct led_classdev cdev;
++	struct regmap *regmap;
++	struct gpio_desc *torch_gpio;
++	struct gpio_desc *flash_gpio;
++};
++
++static int s2mpb02_torch_set(struct led_classdev *cdev, enum led_brightness val)
++{
++	struct s2mpb02_torch *torch = container_of(cdev, struct s2mpb02_torch, cdev);
++	int ret;
++
++	if (val == LED_OFF) {
++		if (torch->flash_gpio)
++			gpiod_set_value_cansleep(torch->flash_gpio, 0);
++		if (torch->torch_gpio)
++			gpiod_set_value_cansleep(torch->torch_gpio, 0);
++		ret = regmap_update_bits(torch->regmap, S2MPB02_REG_FLED_CTRL1,
++					 S2MPB02_FLED_ENABLE_MODE_MASK, 0);
++		if (ret)
++			return ret;
++		return regmap_update_bits(torch->regmap, S2MPB02_REG_FLED_CUR1,
++					  S2MPB02_FLED_TORCH_CUR_MASK, 0);
++	}
++
++	ret = regmap_update_bits(torch->regmap, S2MPB02_REG_FLED_CUR1,
++				 S2MPB02_FLED_TORCH_CUR_MASK,
++				 min_t(unsigned int, val, 15));
++	if (ret)
++		return ret;
++
++	if (torch->torch_gpio) {
++		ret = regmap_update_bits(torch->regmap, S2MPB02_REG_FLED_CTRL1,
++					 S2MPB02_FLED_ENABLE_MODE_MASK | S2MPB02_FLED_LV_EN_MASK,
++					 0);
++		if (ret)
++			return ret;
++		if (torch->flash_gpio)
++			gpiod_set_value_cansleep(torch->flash_gpio, 0);
++		gpiod_set_value_cansleep(torch->torch_gpio, 1);
++		return 0;
++	}
++
++	return regmap_update_bits(torch->regmap, S2MPB02_REG_FLED_CTRL1,
++				  S2MPB02_FLED_ENABLE_MODE_MASK | S2MPB02_FLED_LV_EN_MASK,
++				  S2MPB02_FLED_TORCH_ON);
++}
++
+ static int s2mpb02_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+@@ -114,6 +245,35 @@ static int s2mpb02_probe(struct i2c_client *client)
+ 					     s2mpb02_ldos[i].name);
+ 	}
+ 
++	struct s2mpb02_torch *torch;
++
++	for (i = 0; i < ARRAY_SIZE(s2mpb02_bucks); i++) {
++		rdev = devm_regulator_register(dev, &s2mpb02_bucks[i], &config);
++		if (IS_ERR(rdev))
++			return dev_err_probe(dev, PTR_ERR(rdev),
++					     "failed to register %s\n",
++					     s2mpb02_bucks[i].name);
++	}
++
++	torch = devm_kzalloc(dev, sizeof(*torch), GFP_KERNEL);
++	if (!torch)
++		return -ENOMEM;
++	torch->regmap = regmap;
++	torch->torch_gpio = devm_gpiod_get_optional(dev, "torch", GPIOD_OUT_LOW);
++	if (IS_ERR(torch->torch_gpio))
++		return dev_err_probe(dev, PTR_ERR(torch->torch_gpio),
++				     "failed to get torch gpio\n");
++	torch->flash_gpio = devm_gpiod_get_optional(dev, "flash", GPIOD_OUT_LOW);
++	if (IS_ERR(torch->flash_gpio))
++		return dev_err_probe(dev, PTR_ERR(torch->flash_gpio),
++				     "failed to get flash gpio\n");
++	torch->cdev.name = "white:torch";
++	torch->cdev.max_brightness = 15;
++	torch->cdev.brightness_set_blocking = s2mpb02_torch_set;
++	ret = devm_led_classdev_register(dev, &torch->cdev);
++	if (ret)
++		dev_warn(dev, "failed to register white:torch LED: %d\n", ret);
++
+ 	return 0;
+ }
+ 
 diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
 index c2e4b31b6..89e5a1c34 100644
 --- a/drivers/tty/sysrq.c
@@ -2480,6 +4530,94 @@ index 000000000..808d631c2
 +	kfree(dir);
 +	return ret;
 +}
+diff --git a/fs/proc/base.c b/fs/proc/base.c
+index 5a18636ba..00962bfd3 100644
+--- a/fs/proc/base.c
++++ b/fs/proc/base.c
+@@ -53,6 +53,10 @@
+ #include <linux/errno.h>
+ #include <linux/time.h>
+ #include <linux/proc_fs.h>
++#include <linux/compat.h>
++#ifdef CONFIG_QOS_CTRL
++#include <linux/sched/qos_ctrl.h>
++#endif
+ #include <linux/stat.h>
+ #include <linux/task_io_accounting_ops.h>
+ #include <linux/init.h>
+@@ -3638,6 +3642,34 @@ static const struct inode_operations proc_tid_comm_inode_operations = {
+ /*
+  * Tasks
+  */
++#ifdef CONFIG_QOS_CTRL
++static long proc_qos_ctrl_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_qos_ctrl_ioctl(QOS_IOCTL_ABI_AARCH64, file, cmd, arg);
++}
++
++#ifdef CONFIG_COMPAT
++static long proc_qos_ctrl_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	return do_qos_ctrl_ioctl(QOS_IOCTL_ABI_ARM32, file, cmd,
++				 (unsigned long)(compat_ptr((compat_uptr_t)arg)));
++}
++#endif
++
++static int proc_qos_ctrl_open(struct inode *inode, struct file *filp)
++{
++	return 0;
++}
++
++static const struct file_operations proc_qos_ctrl_operations = {
++	.open		= proc_qos_ctrl_open,
++	.unlocked_ioctl	= proc_qos_ctrl_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl	= proc_qos_ctrl_compat_ioctl,
++#endif
++};
++#endif
++
+ static const struct pid_entry tid_base_stuff[] = {
+ 	DIR("fd",        S_IRUSR|S_IXUSR, proc_fd_inode_operations, proc_fd_operations),
+ 	DIR("fdinfo",    S_IRUGO|S_IXUGO, proc_fdinfo_inode_operations, proc_fdinfo_operations),
+@@ -3736,6 +3768,9 @@ static const struct pid_entry tid_base_stuff[] = {
+ 	ONE("ksm_merging_pages",  S_IRUSR, proc_pid_ksm_merging_pages),
+ 	ONE("ksm_stat",  S_IRUSR, proc_pid_ksm_stat),
+ #endif
++#ifdef CONFIG_QOS_CTRL
++	REG("sched_qos_ctrl", S_IRUGO|S_IWUGO, proc_qos_ctrl_operations),
++#endif
+ };
+ 
+ static int proc_tid_base_readdir(struct file *file, struct dir_context *ctx)
+diff --git a/fs/proc/version.c b/fs/proc/version.c
+index 02e3c3cd4..f20207931 100644
+--- a/fs/proc/version.c
++++ b/fs/proc/version.c
+@@ -5,13 +5,23 @@
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+ #include <linux/utsname.h>
++#include <generated/utsrelease.h>
+ #include "internal.h"
+ 
+ static int version_proc_show(struct seq_file *m, void *v)
+ {
+ 	seq_printf(m, linux_proc_banner,
+ 		utsname()->sysname,
++#ifdef CONFIG_OHOS
++		/*
++		 * uname() reports CONFIG_OHOS_UNAME_RELEASE (libuv in every app picks io_uring, which the app
++		 * seccomp filter kills, on a real 7.x release); /proc/version, which only shows the version to
++		 * people (Settings, About phone), keeps the real one.
++		 */
++		UTS_RELEASE,
++#else
+ 		utsname()->release,
++#endif
+ 		utsname()->version);
+ 	return 0;
+ }
 diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
 index 7d1c0ce18..89591bb4a 100644
 --- a/include/linux/memcontrol.h
@@ -2503,10 +4641,25 @@ index 7d1c0ce18..89591bb4a 100644
  	struct mem_cgroup_private_id id;
  
 diff --git a/include/linux/sched.h b/include/linux/sched.h
-index 12a7e094a..7f90da07c 100644
+index 12a7e094a..8e6f397fe 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -1685,6 +1685,12 @@ struct task_struct {
+@@ -833,6 +833,14 @@ struct task_ipi_mask {
+ struct task_ipi_mask { };
+ #endif
+ 
++#ifdef CONFIG_QOS_CTRL
++/* OpenHarmony multi-level QoS (drivers/auth_ctl): the thread's level and its place in its uid's QoS list */
++struct qos_task_struct {
++	int			in_qos;
++	struct list_head	qos_list;
++};
++#endif
++
+ struct task_struct {
+ #ifdef CONFIG_THREAD_INFO_IN_TASK
+ 	/*
+@@ -1685,6 +1693,16 @@ struct task_struct {
  	struct unwind_task_info		unwind_info;
  #endif
  
@@ -2516,9 +4669,355 @@ index 12a7e094a..7f90da07c 100644
 +	u64				ftoken;
 +#endif
 +
++#ifdef CONFIG_QOS_CTRL
++	struct qos_task_struct		qts;
++#endif
++
  	/* CPU-specific state of this task: */
  	struct thread_struct		thread;
  
+diff --git a/include/linux/sched/auth_ctrl.h b/include/linux/sched/auth_ctrl.h
+new file mode 100644
+index 000000000..7301cacc2
+--- /dev/null
++++ b/include/linux/sched/auth_ctrl.h
+@@ -0,0 +1,123 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * include/linux/sched/auth_ctrl.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ */
++
++#ifndef _AUTH_CTRL_H
++#define _AUTH_CTRL_H
++
++#include <linux/fs.h>
++
++#define ROOT_UID   0
++#define SYSTEM_UID 1000
++
++#define SUPER_UID SYSTEM_UID
++#define RESOURCE_SCHEDULE_SERVICE_UID 1096
++#define super_uid(uid) (uid == ROOT_UID || uid == SYSTEM_UID || uid == RESOURCE_SCHEDULE_SERVICE_UID)
++
++enum ioctl_abi_format_auth{
++	AUTH_IOCTL_ABI_ARM32,
++	AUTH_IOCTL_ABI_AARCH64,
++};
++
++enum auth_ctrl_cmdid {
++	BASIC_AUTH_CTRL = 1,
++	AUTH_CTRL_MAX_NR
++};
++
++#define AUTH_CTRL_IPC_MAGIG	0xCD
++
++#define	BASIC_AUTH_CTRL_OPERATION \
++	_IOWR(AUTH_CTRL_IPC_MAGIG, BASIC_AUTH_CTRL, struct auth_ctrl_data)
++
++enum auth_flag_type {
++#ifdef CONFIG_RTG_AUTHORITY
++	RTG_AUTH_FLAG,
++#endif
++#ifdef CONFIG_QOS_AUTHORITY
++	QOS_AUTH_FLAG,
++#endif
++};
++
++#define INVALIED_AUTH_FLAG	0x00000000
++
++struct auth_ctrl_data {
++	unsigned int pid;
++
++	/*
++	 * type:  operation type, see auth_manipulate_type, valid range [1, AUTH_MAX_NR)
++	 *
++	 * rtg_ua_flag: authority flag for RTG, see AF_RTG_ALL
++	 *
++	 * qos_ua_flag: authority flag for QOS, see AF_QOS_ALL
++	 *
++	 * status: current status for uid, use to match qos policy, see auth_status and
++	 * qos_policy_type, valid range [1, AUTH_STATUS_MAX_NR - 1)
++	 *
++	 */
++	unsigned int type;
++	unsigned int rtg_ua_flag;
++	unsigned int qos_ua_flag;
++	unsigned int status;
++};
++
++enum auth_err_no {
++	ARG_INVALID = 1,
++	THREAD_EXITING,
++	DIRTY_QOS_POLICY,
++	PID_NOT_AUTHORIZED,
++	PID_NOT_FOUND,
++	PID_DUPLICATE,
++	PID_NOT_EXIST,
++	INVALID_AUTH,
++	ALREADY_RT_TASK,
++	QOS_THREAD_NUM_EXCEED_LIMIT,
++};
++
++enum auth_manipulate_type {
++	AUTH_ENABLE = 1,
++	AUTH_DELETE,
++	AUTH_GET,
++	AUTH_SWITCH,
++	AUTH_MAX_NR,
++};
++
++#ifndef CONFIG_QOS_POLICY_MAX_NR
++#define QOS_STATUS_COUNT 5
++#else
++#define QOS_STATUS_COUNT CONFIG_QOS_POLICY_MAX_NR
++#endif
++
++/* keep match with qos_policy_type */
++enum auth_status {
++	/* reserved fo QOS_POLICY_DEFAULT, no qos supply in this status */
++	AUTH_STATUS_DISABLED = 1,
++
++	/* reserved for ROOT and SYSTEM */
++	AUTH_STATUS_SYSTEM_SERVER = 2,
++
++	/*
++	 * these space for user specific status
++	 * range (AUTH_STATUS_SYSTEM_SERVER, AUTH_STATUS_DEAD)
++	 *
++	 * initial the policy in matching index of qos_policy_array first before use
++	 * see ctrl_qos_policy
++	 */
++
++	/* reserved for destorying auth_struct*/
++	AUTH_STATUS_DEAD = QOS_STATUS_COUNT,
++
++	AUTH_STATUS_MAX_NR = QOS_STATUS_COUNT + 1,
++};
++
++struct auth_struct;
++long auth_ctrl_ioctl(int abi, struct file *file, unsigned int cmd, unsigned long arg);
++void get_auth_struct(struct auth_struct *auth);
++void put_auth_struct(struct auth_struct *auth);
++struct auth_struct *get_authority(struct task_struct *p);
++bool check_authorized(unsigned int func_id, unsigned int type);
++
++#endif /* _AUTH_CTRL_H */
++
+diff --git a/include/linux/sched/qos_auth.h b/include/linux/sched/qos_auth.h
+new file mode 100644
+index 000000000..f89a91194
+--- /dev/null
++++ b/include/linux/sched/qos_auth.h
+@@ -0,0 +1,33 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * include/linux/sched/qos_auth.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ */
++
++#ifndef _QOS_AUTH_H
++#define _QOS_AUTH_H
++
++#include <linux/sched.h>
++#include <linux/sched/auth_ctrl.h>
++
++/*
++ * QOS authority flags for SYSTEM or ROOT
++ *
++ * keep sync with qos_ctrl_cmdid
++ * when add a new cmd to qos_ctrl_cmdid
++ * keep new_flag = (old_flag << 1) + 1
++ * up to now, next flag value is 0x0007
++ */
++#define AF_QOS_ALL		0x0003
++
++/*
++ * delegated authority for normal uid
++ * trim access range for QOS
++ */
++#define AF_QOS_DELEGATED	0x0001
++
++bool check_authorized(unsigned int func_id, unsigned int type);
++
++#endif /* _QOS_AUTH_H */
++
+diff --git a/include/linux/sched/qos_ctrl.h b/include/linux/sched/qos_ctrl.h
+new file mode 100644
+index 000000000..28b930079
+--- /dev/null
++++ b/include/linux/sched/qos_ctrl.h
+@@ -0,0 +1,129 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * include/linux/sched/qos_ctrl.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ */
++
++#ifndef _QOS_CTRL_H
++#define _QOS_CTRL_H
++
++#include <linux/sched.h>
++#include <linux/fs.h>
++
++enum ioctl_abi_format_qos{
++	QOS_IOCTL_ABI_ARM32,
++	QOS_IOCTL_ABI_AARCH64,
++};
++
++enum qos_ctrl_cmdid {
++	QOS_CTRL = 1,
++	QOS_POLICY,
++	QOS_CTRL_MAX_NR
++};
++
++#define QOS_CTRL_IPC_MAGIG	0xCC
++
++#define QOS_CTRL_BASIC_OPERATION \
++	_IOWR(QOS_CTRL_IPC_MAGIG, QOS_CTRL, struct qos_ctrl_data)
++#define QOS_CTRL_POLICY_OPERATION \
++	_IOWR(QOS_CTRL_IPC_MAGIG, QOS_POLICY, struct qos_policy_datas)
++
++#define NO_QOS -1
++#define NR_QOS 7
++#define NR_RT_QOS 2
++#define MIN_RT_QOS_LEVEL (NR_QOS - NR_RT_QOS)
++
++#define QOS_NUM_MAX 2000
++
++enum qos_manipulate_type {
++	QOS_APPLY = 1,
++	QOS_LEAVE,
++	QOS_GET,
++	QOS_OPERATION_CMD_MAX_NR,
++};
++
++#ifndef CONFIG_QOS_POLICY_MAX_NR
++#define QOS_POLICYS_COUNT 5
++#else
++#define QOS_POLICYS_COUNT CONFIG_QOS_POLICY_MAX_NR
++#endif
++
++/*
++ * keep match with auth_status
++ *
++ * range (QOS_POLICY_SYSTEM, QOS_POLICY_MAX_NR) could defined by user
++ * use ctrl_qos_policy
++ */
++enum qos_policy_type {
++	QOS_POLICY_DEFAULT = 1,    /* reserved for "NO QOS" */
++	QOS_POLICY_SYSTEM  = 2,    /* reserved for ROOT and SYSTEM */
++	QOS_POLICY_MAX_NR = QOS_POLICYS_COUNT,
++};
++
++struct qos_ctrl_data {
++	int pid;
++
++	/*
++	 * type:  operation type, see qos_manipulate_type
++	 * level: valid from 1 to NR_QOS. Larger value, more aggressive supply
++	 */
++	unsigned int type;
++
++	/*
++	 * user space level, range from [1, NR_QOS]
++	 *
++	 * NOTICE!!!:
++	 * minus 1 before use in kernel, so the kernel range is [0, NR_QOS)
++	 */
++	unsigned int level;
++
++	int qos;
++};
++
++struct qos_policy_data {
++	int nice;
++	int latency_nice;
++	int uclamp_min;
++	int uclamp_max;
++	int rt_sched_priority;
++	int policy;
++};
++
++#define QOS_FLAG_NICE			0x01
++#define QOS_FLAG_LATENCY_NICE		0x02
++#define QOS_FLAG_UCLAMP			0x04
++#define QOS_FLAG_RT			0x08
++
++#define QOS_FLAG_ALL	(QOS_FLAG_NICE			| \
++			 QOS_FLAG_LATENCY_NICE		| \
++			 QOS_FLAG_UCLAMP		| \
++			 QOS_FLAG_RT)
++
++struct qos_policy_datas {
++	/*
++	 * policy_type: id for qos policy, valid from [1, QOS_POLICY_MAX_NR)
++	 * policy_flag: control valid sched attr for policy, QOS_FLAG_ALL for whole access
++	 * policys:     sched params for specific level qos, minus 1 for matching struct in kerenl
++	 */
++	int policy_type;
++	unsigned int policy_flag;
++	struct qos_policy_data policys[NR_QOS];
++};
++
++struct auth_struct;
++
++int qos_apply(struct qos_ctrl_data *data);
++int qos_leave(struct qos_ctrl_data *data);
++int qos_get(struct qos_ctrl_data *data);
++
++void qos_switch(struct auth_struct *auth, int target_status);
++
++void init_task_qos(struct task_struct *p);
++void sched_exit_qos_list(struct task_struct *p);
++void remove_qos_tasks(struct auth_struct *auth);
++
++long do_qos_ctrl_ioctl(int abi, struct file *file, unsigned int cmd, unsigned long arg);
++
++#endif /* _QOS_CTRL_H */
++
+diff --git a/include/linux/sched/rtg_auth.h b/include/linux/sched/rtg_auth.h
+new file mode 100644
+index 000000000..c9326f759
+--- /dev/null
++++ b/include/linux/sched/rtg_auth.h
+@@ -0,0 +1,33 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * include/linux/sched/rtg_auth.h
++ *
++ * Copyright (c) 2022 Huawei Device Co., Ltd.
++ */
++
++#ifndef _RTG_AUTH_H
++#define _RTG_AUTH_H
++
++#include <linux/sched.h>
++#include <linux/sched/auth_ctrl.h>
++
++/*
++ * RTG authority flags for SYSTEM or ROOT
++ *
++ * keep sync with rtg_sched_cmdid
++ * when add a new cmd to rtg_sched_cmdid
++ * keep new_flag = (old_flag << 1) + 1
++ * up to now, next flag value is 0x3fff
++ */
++#define AF_RTG_ALL		0x1fff
++
++/*
++ * delegated authority for normal uid
++ * trim access range for RTG
++ */
++#define AF_RTG_DELEGATED	0x1fff
++
++bool check_authorized(unsigned int func_id, unsigned int type);
++
++#endif /* _RTG_AUTH_H */
++
 diff --git a/include/uapi/linux/android/binder.h b/include/uapi/linux/android/binder.h
 index 701cad36d..d30f49edc 100644
 --- a/include/uapi/linux/android/binder.h
@@ -2550,6 +5049,30 @@ index 701cad36d..d30f49edc 100644
  /*
   * NOTE: Two special error codes you should check for when calling
   * in to the driver are:
+diff --git a/kernel/exit.c b/kernel/exit.c
+index 65ec0bd0b..4e21697d9 100644
+--- a/kernel/exit.c
++++ b/kernel/exit.c
+@@ -13,6 +13,9 @@
+ #include <linux/sched/task.h>
+ #include <linux/sched/task_stack.h>
+ #include <linux/sched/cputime.h>
++#ifdef CONFIG_QOS_CTRL
++#include <linux/sched/qos_ctrl.h>
++#endif
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/capability.h>
+@@ -926,6 +929,9 @@ void __noreturn do_exit(long code)
+ 	io_uring_files_cancel();
+ 	sched_mm_cid_exit(tsk);
+ 	exit_signals(tsk);  /* sets PF_EXITING */
++#ifdef CONFIG_QOS_CTRL
++	sched_exit_qos_list(tsk);
++#endif
+ 
+ 	seccomp_filter_release(tsk);
+ 
 diff --git a/kernel/fork.c b/kernel/fork.c
 index 394906afa..a02c7415d 100644
 --- a/kernel/fork.c
@@ -2621,6 +5144,40 @@ index 5b9691f45..e8a652f5e 100644
 +
  		kernel_restart(buffer);
  		break;
+ 
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+index 0ab15f03c..0423de59f 100644
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -88,6 +88,9 @@
+ #undef CREATE_TRACE_POINTS
+ 
+ #include "sched.h"
++#ifdef CONFIG_QOS_CTRL
++#include <linux/sched/qos_ctrl.h>
++#endif
+ #include "stats.h"
+ 
+ #include "autogroup.h"
+@@ -4875,6 +4878,9 @@ late_initcall(sched_core_sysctl_init);
+  */
+ int sched_fork(u64 clone_flags, struct task_struct *p)
+ {
++#ifdef CONFIG_QOS_CTRL
++	init_task_qos(p);
++#endif
+ 	__sched_fork(clone_flags, p);
+ 	/*
+ 	 * We mark the process as NEW here. This guarantees that
+@@ -9087,6 +9093,9 @@ void __init sched_init(void)
+ 	 */
+ 	__sched_fork(0, current);
+ 	init_idle(current, smp_processor_id());
++#ifdef CONFIG_QOS_CTRL
++	init_task_qos(current);
++#endif
+ 
+ 	calc_load_update = jiffies + LOAD_FREQ;
  
 diff --git a/mm/Makefile b/mm/Makefile
 index 1aef2124e..21b28b31e 100644

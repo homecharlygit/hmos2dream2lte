@@ -50,7 +50,7 @@
   "by_name_dir": "/dev/block/by-name",
   "kernel_cmdline": "console=tty0 loglevel=4 panic=10 log_buf_len=4M printk.devkmsg=on pstore.compress=none clk_ignore_unused pd_ignore_unused hardware=samsungexynos8895 default_boot_device=soc@0/11120000.ufs loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware",
   "_note_cmdline": "Built into the kernel by scripts/build_kernel.sh (S-Boot's command line never reaches a mainline kernel). The hmos.img* options for hmos-preinit go into /hmos.conf in the ramdisk.",
-  "cmdline_extra": "hmos.zram=2048",
+  "cmdline_extra": "hmos.zram=4096",
   "_note_zram": "hmos.zram=<MiB>: hmos-preinit sets up compressed swap on /dev/zram0 (HarmonyOS memmgr never does here). 4 GB RAM is not enough for the Pura 70 userspace without it.",
   "stock_vendor": "backup/VENDOR_stock.img",
   "wifi_nvram": "nvram.txt_r02j_b0",

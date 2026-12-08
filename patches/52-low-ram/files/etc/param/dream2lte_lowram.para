@@ -1,0 +1,5 @@
+# Galaxy S8/S8+ (dream2lte/dreamlte): 3.5 GB usable RAM against the 12 GB the Pura 70 userspace is tuned for.
+# No warm-start pool of recently used apps (abilityms keeps them running in the background).
+persist.resourceschedule.enable_warm_start_process=false
+# No ArkWeb render process started ahead of time.
+web.PRPPreload.enable=false

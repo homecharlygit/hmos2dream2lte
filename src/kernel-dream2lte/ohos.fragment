@@ -191,3 +191,16 @@ CONFIG_ZRAM_DEF_COMP_LZ4=y
 CONFIG_LEDS_MAX77865_HAPTIC=y
 CONFIG_LEDS_TRIGGER_TRANSIENT=y
 CONFIG_TOUCHSCREEN_S6SY761=y
+# memory pressure: multi-gen LRU on by default, THP only where asked for (no compaction stalls on 4 GB)
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set
+CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y
+# per-task and per-cgroup utilization clamping (cpu.uclamp.min/max): HarmonyOS boosts UI and render threads with it
+CONFIG_UCLAMP_TASK=y
+CONFIG_UCLAMP_TASK_GROUP=y
+CONFIG_UCLAMP_BUCKETS_COUNT=5
+# OpenHarmony multi-level thread QoS (/proc/thread-self/sched_qos_ctrl, /dev/qos_sched_ctrl) and its uid authority (/dev/auth_ctrl)
+CONFIG_AUTHORITY_CTRL=y
+CONFIG_QOS_CTRL=y
+CONFIG_QOS_AUTHORITY=y

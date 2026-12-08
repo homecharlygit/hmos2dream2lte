@@ -1,0 +1,23 @@
+{
+  "name": "No Kirin NPU plugin for NNRt (AI models run on the CPU)",
+  "default": true,
+  "description": "libneural_network_core loads libneural_network_runtime_ext.so, Huawei's HiAI/Kirin NPU device for NNRt. Its libhiai_adapter is built for ARMv8.2 (FP16 arithmetic), which the Exynos 8895 does not have, so any app that compiled an AI model through NNRt died with SIGILL (the wallpaper picker's depth model). An empty library is bind-mounted over the plugin: NNRt finds no NPU and MindSpore Lite uses its CPU kernels, which check for FP16 at runtime.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libnnrt_ext_disabled.z.so",
+      "dst": "lib64/libnnrt_ext_disabled.z.so",
+      "mode": "0644"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/lib64/libnnrt_ext_disabled.z.so /system/lib64/platformsdk/libneural_network_runtime_ext.so bind"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

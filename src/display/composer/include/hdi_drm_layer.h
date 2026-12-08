@@ -28,7 +28,7 @@ namespace DISPLAY {
 const int INVALID_DRM_ID = 0;
 class DrmGemBuffer {
 public:
-    DrmGemBuffer(int drmFd, HdiLayerBuffer &hdl);
+    DrmGemBuffer(int drmFd, HdiLayerBuffer &hdl, int acquireFence = -1);
     virtual ~DrmGemBuffer();
     uint32_t GetFbId() const
     {
@@ -43,6 +43,8 @@ private:
     int mDrmFd = -1; // the fd can not close. the other module will close it.
     uint32_t mDrmFormat = DRM_FORMAT_INVALID;
     bool mCached = false;
+    bool mFallback = false;
+    int mAcquireFence = -1; /* not owned */
 };
 
 class HdiDrmLayer : public HdiLayer {

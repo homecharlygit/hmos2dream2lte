@@ -1,0 +1,14 @@
+{
+  "name": "Display: HDR photos and the 3D wallpaper effect off",
+  "default": true,
+  "description": "Opening an HDR photo in Gallery froze the panel: render_service switched its framebuffer to RGBA_1010102 for HDR headroom, which the Exynos 8895 DECON cannot scan out (it takes only XRGB/ARGB/XBGR/ABGR8888), so every commit failed and the screen kept the last frame. This sets const.display.hdr_picture_support=false in sys_prod etc/param/hw_defaults.para (hook) and rosen.hdrimage.enable=0 in a vendor para file. The same vendor file sets const.theme.cammover.enabled=false: the wallpaper picker's depth effect (libcammover) looks for a Kirin NPU device without a bounds check and crashed the theme component (SIGSEGV in DepthPredictor::CreateContext).",
+  "vendor_files": [
+    {
+      "src": "files/etc/param/dream2lte_render.para",
+      "dst": "etc/param/dream2lte_render.para",
+      "mode": "0644"
+    }
+  ],
+  "edits": ["sys_prod"],
+  "hook": "hook.py"
+}

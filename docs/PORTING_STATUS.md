@@ -17,6 +17,8 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | vibrator (MAX77865 haptic) | ✅ new LED driver `leds-max77865-haptic` ("vibrator", transient trigger), PWM channel 1 at 20.48 kHz, 75% duty |
 | suspend (s2idle) | ✅ brcmfmac stays in D0, pd_abox stays powered, exynos-drm can keep the AOD frame on screen |
 | firmware loading | ✅ PID 1 keeps its root when it unshares fs state (7.3 reset it to nullfs: every firmware load failed) |
+| LSE atomics emulation (`lse_emulate.c`) | ✅ LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}, SWP, CAS, CASP and LDAPR trapped at EL0 and redone with LDXR/STLXR loops; `src/tests/lse_test.c` passes (6 threads) |
+| CMA | ✅ 256 MB (Kconfig). `cma=512M` does not fit below 4 GB between the firmware carve-outs: the kernel then reserves none (no display, no MFC) |
 | modules (`kernel-out/modules`) | ✅ WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
 
 ## Build pipeline
@@ -35,7 +37,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | Patch | State | Notes |
 |---|---|---|
 | 00-core | ✅ | fstab from device.json, `/dev/block/by-name` through `default_boot_device` |
-| 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame) |
+| 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame). Full-screen window buffers stay out of CMA below 96 MB free; a non-contiguous frame is shown through a copy into two buffers the composer reserves at its first frame |
 | 11-gpu-mesa | ✅ | Mesa panfrost + G71 derivative fix, `persist.sys.graphic.GpuApitype 0` (no Vulkan driver) |
 | 15-no-crash-reboot, 20-userauth-no-tee, 21-huks-software, 46-pin-lock | ✅ | userspace only |
 | 37-kirin-daemons-off, 41-chipset-vsync-stub | ✅ | userspace only |
@@ -46,10 +48,15 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 35-bluetooth | ✅ | hci0 through an HCI user channel, bridged to H4; address from EFS |
 | 12-no-cutout | ✅ | removes the Pura 70 camera hole from display_manager_config.xml: status bar and capsule laid out for the S8+ |
 | 38-hdc | ✅ | configfs gadget on the DWC3 (10c00000.usb) for hdcd, Developer Mode set at boot (HarmonyOS's own switch reboots into the updater, which is TWRP here). PC side: the OpenHarmony SDK's `toolchains/hdc` plus `tools/51-hdc.rules` |
+| 53-opencl-stub | ✅ | stub `libGLES_mali.so` for libopencl_wrapper (it called a NULL `clGetPlatformIDs`: the photo viewer crashed) |
+| 54-mfc-access | ✅ | `/dev/video0/1` for the codec service after boot (0666 for now: the decoder runs in av_codec_service, uid 1013) |
+| 55-no-kirin-npu | ✅ | stub `libneural_network_runtime_ext.so`: NNRt no longer loads the HiAI plugin (FP16 code, SIGILL) |
+| 56-hdr-photos-off | ✅ | `const.display.hdr_picture_support=false` (sys_prod hook), `rosen.hdrimage.enable=0`, `const.theme.cammover.enabled=false` (the wallpaper depth effect searched for a Kirin NPU and crashed) |
+| 57-mfc-omx | ✅ | OMX core with MFC H.264/HEVC decoders replacing Huawei's `libOMX_Core.z.so`, see docs/MFC_CODEC_PLAN.md |
 | 60-debug-tools | ✅ | off by default |
 | 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |
-| media codec HAL for s5p-mfc | 🆕 | the kernel decodes H.264/HEVC/VP8/VP9, HarmonyOS needs a codec HDI on V4L2 |
+| MFC: VP9/VP8, encoders, zero-copy output | 🆕 | the MFC can do them; the OMX core has H.264/HEVC decoding with a CPU copy for now |
 | microphones, earpiece, calls, cameras, sensors, fingerprint, NFC, GPS | ❌ | not supported by the mainline kernel for this phone yet |
 
 ## Findings
@@ -67,3 +74,9 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 - The OTA `libEGL_impl.so`/`libGLESv*_impl.so` are symlinks to Huawei's Maleoon driver. Patch 11 replaces them.
 - The `boot`-triggered `stop watchdog_service` job reboots the phone, so 00-core removes it.
 - CACHE is small: preinit caps its log copy at the free space.
+- render_service allocates every window's buffers (the buffer queues live there) with the same usage as its own
+  framebuffer target, so the allocator cannot tell which buffer will be scanned out; the CMA pool filled up during
+  boot and the panel froze when the target fell back to the heap.
+- render_service switches the framebuffer to RGBA_1010102 for HDR photos; the DECON scans out only 8-bit RGB formats.
+- Huawei's libraries are built for ARMv8.2 (LSE atomics, FP16); the Exynos 8895 is ARMv8.0.
+- The OMX core is loaded by av_codec_service (passthrough codec HDI), not by codec_host.

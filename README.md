@@ -21,7 +21,7 @@ docs/BUILD_AND_FLASH.md, "Galaxy S8".
 | --- | --- |
 | Kernel (mainline 7.3 + dream2lte-mainline + OHOS patch) | ✅ Boots HarmonyOS |
 | Boot to lock screen / launcher | ✅ Works (first boot takes a few minutes) |
-| Display (DRM/KMS composer on exynos-drm) | ✅ Works, 1440x2960 at 60 Hz |
+| Display (DRM/KMS composer on exynos-drm) | ✅ Works, 1440x2960 at 60 Hz; no more frozen screens at boot when the contiguous memory pool runs low (the composer shows such frames through a copy) |
 | GPU (Mesa panfrost, Mali-G71) | ✅ render_service draws on the GPU (OpenGL ES) |
 | Touchscreen (STM FTS8), buttons | ✅ Works, including after sleep and double-tap-to-wake; 400 kHz bus, one 8-byte read per event (was 256 bytes at 100 kHz) |
 | Memory (4 GB) | ✅ 4 GB zram swap, MGLRU, THP on madvise only, no app warm-start or web preload, unneeded Huawei apps removed |
@@ -30,6 +30,8 @@ docs/BUILD_AND_FLASH.md, "Galaxy S8".
 | Audio: loudspeaker, headphone jack | ✅ ABOX + CS47L93 + MAX98506, tinyalsa HAL, works after sleep |
 | Battery level (MAX77865 fuel gauge) | ✅ Real level and charging state |
 | Vibration (MAX77865 haptic) | ✅ `/sys/class/leds/vibrator` for the HarmonyOS vibrator HAL; PWM clocked from OSCCLK, so the motor runs at its 160 Hz |
+| HarmonyOS libraries built for ARMv8.1/8.2 | ✅ The kernel emulates the LSE atomic instructions the Exynos 8895 (ARMv8.0) lacks; the Kirin NPU plugin (FP16 code) is not loaded, AI models run on the CPU |
+| Gallery: thumbnails, photo viewer | ✅ Works; HDR photo display is off (the display cannot scan out the 10-bit framebuffer HarmonyOS uses for it) |
 | Thread QoS (UI and render threads first) | ✅ OpenHarmony's qos_ctrl/auth_ctrl ported to 7.3, with uclamp; autogroup off |
 | Torch LED | 🔧 Kernel LED `white:torch` works; the Control Center toggle needs a camera HDI service |
 | Status bar / live-view capsule | ✅ Laid out for a screen without a camera hole |
@@ -37,7 +39,8 @@ docs/BUILD_AND_FLASH.md, "Galaxy S8".
 | Always-on display | 🔧 Panel stays on with the AOD screen, but the clock does not update yet (HarmonyOS expects Huawei's sensorhub `/dev/aod`) |
 | Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
 | Cameras, sensors, fingerprint, NFC, GPS | ❌ No |
-| Hardware video decoding (MFC) | ❌ The kernel driver works, HarmonyOS has no codec HAL for it yet |
+| Hardware video decoding (MFC) | ✅ H.264 and HEVC on the Exynos MFC (1080p: 154 / 189 fps); other formats and encoding use the software codecs |
+| Wallpaper picker | 🔧 The depth effect that crashed it is off, still to be confirmed |
 
 See [docs/PORTING_STATUS.md](docs/PORTING_STATUS.md) for the details of each part, and
 [docs/KERNEL.md](docs/KERNEL.md) for the kernel side.
@@ -59,7 +62,12 @@ See [docs/PORTING_STATUS.md](docs/PORTING_STATUS.md) for the details of each par
   `10-display-drm`).
 - **GPU**: Mesa panfrost for the Mali-G71 (`/dev/dri/renderD128`), with the dream2lte-mainline G71 derivative fix
   (patch `11-gpu-mesa`).
-- **WiFi, Bluetooth, audio, video decoder**: kernel modules plus Samsung firmware taken from your phone's own VENDOR
+- **Video decoding**: an OMX core (`src/omx-mfc`, patch `57-mfc-omx`) in place of Huawei's Kirin one, whose H.264 and
+  HEVC components run on the MFC through the mainline s5p-mfc V4L2 driver. HarmonyOS's codec service picks them as
+  its hardware decoders.
+- **Older CPU**: Huawei's libraries use ARMv8.1 LSE atomics; the kernel emulates them when they trap (EL0 undefined
+  instruction, `arch/arm64/kernel/lse_emulate.c` in the OHOS patch).
+- **WiFi, Bluetooth, audio, video decoder firmware**: kernel modules plus Samsung firmware taken from your phone's own VENDOR
   partition (patch `30-modules-firmware`), a tinyalsa audio HAL (`31-audio`) and a Bluetooth vendor library that
   hands the kernel's `hci0` to the HarmonyOS stack (`35-bluetooth`). The phone's own Bluetooth and WiFi addresses are
   read from EFS at boot.
@@ -77,6 +85,7 @@ scripts/flash.sh backup                       # phone in TWRP: stock BOOT, EFS, 
 #   (or boot_stock.img + VENDOR_stock.img from the dream2lte-bases-1 release, see docs/BUILD_AND_FLASH.md)
 scripts/build_kernel.sh                       # kernel + modules -> kernel-out/   (needs the ACPM DVFS firmware)
 build/build_display.sh                        # display composer + allocator (needs the OTA sysroot + OH sources)
+build/build_omx_mfc.sh                        # MFC video decoder OMX core (needs the Khronos OMX IL 1.1.2 headers)
 build/build_ohos.sh                           # audio HAL, Bluetooth library, ...
 build/build_mesa.sh                           # Mesa panfrost (or GitHub Actions, docs/GITHUB_ACTIONS.md)
 scripts/build_rom.sh --ota update_full_base.zip --stock-boot backup/boot_stock.img

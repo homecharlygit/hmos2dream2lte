@@ -1,7 +1,25 @@
 # Hardware video decoding (MFC) for HarmonyOS: plan
 
-Status (2026-12-08): step 2 done, the MFC decodes on this kernel. HarmonyOS still decodes in software until the
-OMX core exists (step 3 needs the Khronos OMX IL 1.1 headers, not downloaded yet).
+Status (2026-12-09): step 3 done. The OMX core (`src/omx-mfc/omx_mfc.cpp`, patch 57-mfc-omx, built by
+`build/build_omx_mfc.sh`) replaces Huawei's `libOMX_Core.z.so`; HCodec in av_codec_service uses it as the hardware
+decoder. Through the NDK (`src/omx-mfc/vdec_ndk_test.c`, buffer mode, the same path as an app):
+
+| Stream | Hardware (MFC) | Software decoder |
+|---|---|---|
+| H.264 High 1080p30, 300 frames | 154 fps, first frame after 67 ms | 99.5 fps |
+| HEVC Main 1080p30, 300 frames | 207 fps, first frame after 47 ms | 49 fps |
+
+The first frame is bit-exact with the software decoder for both. MP4 files through the system demuxer (Annex-B
+samples, the player's path): H.264 1080p 154 fps, HEVC 1080p 189 fps, again bit-exact. Playback in the Files/Video
+player (surface mode, BufferHandle output) shows a correct picture with sound for both.
+
+Notes:
+- The core is loaded by av_codec_service (uid 1013, passthrough HDI), not codec_host: the /dev/video* permissions of
+  54-mfc-access must allow av_codec_service before they are tightened from 0666.
+- The MFC's frame buffers come from CMA (256 MB). The allocator keeps 96 MB of it free from full-screen window
+  buffers (d2l_buffer_vdi.cpp); without that reserve the pool was full and the decoder failed with ENOMEM.
+  A bigger pool does not fit: cma=512M finds no contiguous 512 MB below 4 GB between the firmware carve-outs and the
+  kernel then reserves no CMA at all (no display, no MFC).
 
 `src/omx-mfc/mfc_dectest.c` on the phone (out_boot12 kernel, s5p-mfc-v11.fw):
 

@@ -1,0 +1,12 @@
+{
+  "name": "Hardware video decoding on the MFC (OMX core)",
+  "default": true,
+  "description": "Replaces Huawei's libOMX_Core.z.so (Kirin VPU, nothing behind it on the S8+) with an OMX IL core whose H.264 and HEVC decoder components run on the Exynos 8895 MFC through the mainline s5p-mfc V4L2 driver (/dev/video0, see 54-mfc-access). The components keep Huawei's names (OMX.hisi.video.decoder.avc/hevc), so codec_host's capability list and HCodec in av_codec_service use them as the hardware decoders. Decoded NV12 frames are copied into the caller's buffers (surface BufferHandles or shared memory). Encoders and the other decoders are not offered: av_codec_service uses its software codecs for those. Build with build/build_omx_mfc.sh.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libOMX_Core.z.so",
+      "dst": "lib64/libOMX_Core.z.so",
+      "mode": "0644"
+    }
+  ]
+}

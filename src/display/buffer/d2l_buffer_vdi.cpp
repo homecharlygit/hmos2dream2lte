@@ -171,6 +171,31 @@ int CallerUid()
     return fn != nullptr ? fn() : -1;
 }
 
+/*
+ * CMA left free, in KiB (-1 if unknown). Full-screen window buffers only go to CMA while this stays above
+ * CMA_RESERVE_KB: render_service allocates every window with the scanout usage, and without a reserve they took the
+ * whole pool, leaving nothing for the MFC (its frame buffers are CMA too). The framebuffer target (HBM_USE_MEM_FB)
+ * ignores the reserve; a full-screen target that lands in the heap is shown by the composer through a copy.
+ */
+constexpr long CMA_RESERVE_KB = 96 * 1024;
+
+long CmaFreeKb()
+{
+    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    char buf[4096];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) {
+        return -1;
+    }
+    buf[n] = 0;
+    const char *p = strstr(buf, "CmaFree:");
+    return p != nullptr ? strtol(p + 8, nullptr, 10) : -1;
+}
+
 int CardFd()
 {
     static int fd = -1;
@@ -241,8 +266,15 @@ public:
          * composer then shows such a frame through a copy into buffers it reserved (hdi_drm_layer.cpp). */
         bool fullScreen = info.width >= PANEL_W && info.height >= PANEL_H;
         int caller = CallerUid(); /* for the trace */
+        bool fb = (info.usage & HBM_USE_MEM_FB) != 0;
         bool scanout = fi.bitsPerPixel == 32 && fi.heightNum == fi.heightDen &&
-            ((info.usage & HBM_USE_MEM_FB) != 0 || ((info.usage & HBM_USE_HW_COMPOSER) != 0 && fullScreen));
+            (fb || ((info.usage & HBM_USE_HW_COMPOSER) != 0 && fullScreen));
+        if (scanout && !fb) {
+            long cmaFree = CmaFreeKb();
+            if (cmaFree >= 0 && cmaFree < CMA_RESERVE_KB + static_cast<long>(size / 1024)) {
+                scanout = false; /* keep the reserve */
+            }
+        }
         if (scanout) {
             dmaFd = ScanoutAllocFd(alignedW, info.height, 32, &pitch, &size);
             if (dmaFd < 0) {

@@ -19,6 +19,7 @@
 #include <linux/module.h>
 #include <linux/device.h>
 #include <linux/delay.h>
+#include <linux/clk.h>
 #include <linux/spi/spi.h>
 #include <linux/circ_buf.h>
 #include <linux/interrupt.h>
@@ -445,6 +446,8 @@ static int bcm_spi_sync(struct bcm_spi_priv *priv, void *tx_buf, void *rx_buf, i
 	struct spi_transfer xfer;
 	int ret;
 
+	ktime_t t0, t1;
+
 	bcm_spi_apply_mode(priv);
 
 	/* Init */
@@ -462,12 +465,23 @@ static int bcm_spi_sync(struct bcm_spi_priv *priv, void *tx_buf, void *rx_buf, i
 
 	/* Sync */
 	pk_log("w", (unsigned char *)xfer.tx_buf, len);
+	t0 = ktime_get();
 	ret = spi_sync(msg.spi, &msg);
+	t1 = ktime_get();
 	pk_log("r", (unsigned char *)xfer.rx_buf, len);
 	if (spi_trace) {
+		struct device *cdev = priv->spi->controller->dev.parent;
+		struct clk *c1 = clk_get(cdev, "spi"), *c2 = clk_get(cdev, "spi_busclk0");
+
 		spi_trace--;
-		pr_info("[SSPBBD] xfer len %d bpw %d %u Hz (eff %u) ret %d tx %*ph rx %*ph\n", len, bits_per_word,
-			xfer.speed_hz, xfer.effective_speed_hz, ret, min(len, 8), tx_buf, min(len, 8), rx_buf);
+		pr_info("[SSPBBD] xfer len %d %u Hz (eff %u, clk spi %lu busclk0 %lu) %lld ns ret %d tx %*ph rx %*ph\n",
+			len, xfer.speed_hz, xfer.effective_speed_hz, IS_ERR(c1) ? 0 : clk_get_rate(c1),
+			IS_ERR(c2) ? 0 : clk_get_rate(c2), ktime_to_ns(ktime_sub(t1, t0)), ret,
+			min(len, 8), tx_buf, min(len, 8), rx_buf);
+		if (!IS_ERR(c1))
+			clk_put(c1);
+		if (!IS_ERR(c2))
+			clk_put(c2);
 	}
 
 	if (ret)

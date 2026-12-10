@@ -1,7 +1,8 @@
 # Sensors (and GPS) on the Galaxy S8+: plan
 
 State 2026-12-10: the chip boots. `lhd` runs on the phone, downloads and verifies the patch (CohoSwordtail 307713)
-and the hub reports `ESW:READY` (`mcu_ready` = 1). No sensor data is read yet and nothing reaches HarmonyOS yet.
+and the hub reports `ESW:READY` (`mcu_ready` = 1). `src/sensorhub/tools/ssp_test` reads the accelerometer and the
+light sensor over SSP. Nothing reaches HarmonyOS yet.
 
 ## The hardware
 
@@ -99,10 +100,24 @@ What was found and fixed:
   - With that, `lhd` syncs: ROM `4774A0`, patch download 100%, verified, "MCU Transport Synchronized",
     `ESW:READY`.
 
-Next: talk SSP to the hub through `/dev/bbd_shmd`. The AP sends a 9-byte header (`cmd`, `length`, `options`,
-`data`); for commands with a payload the hub then asks for it (AP2HUB_WRITE with the same `options`) and the AP
-sends it. Start with "add sensor" for the accelerometer and read its data packets, then write the HarmonyOS sensor
-VDI on top.
+**SSP works** (`src/sensorhub/tools/ssp_test.c`, a static binary; run it while `lhd` runs, a few seconds after
+`mcu_ready` turns 1):
+- WHOAMI 0x55, firmware 19101000, sensors present 0x00000013ff07f6bf.
+- Accelerometer (type 0): about x 170, y -75, z 4016 lying flat (4096 per g) at the requested rate.
+- Light (type 9): an 18-byte frame; the hub's own log shows the r/g/b/c channels and lux.
+- Proximity (type 7): it powers on, but its data frame did not decode with the assumed 3-byte layout. To check.
+- The hub also sends its debug log as message 0x03 (text).
+- Timestamps are 0 until the AP sends the time sync.
+
+Protocol:
+- The AP writes a 9-byte header (`cmd`, `length` u16, `options` u16, `data` u32).
+- For a command with a payload, the hub answers with an AP2HUB_WRITE frame with the same `options`, then the AP
+  writes the payload.
+- Hub frames are `options` u16, `length` u16, then data.
+- "Add sensor" (0xA1) takes `type`, period in ms (u32), batch latency (u32) and flags.
+
+Next: a HarmonyOS sensor VDI on top of this (replacing Huawei's `libhdi_sensor_impl`), and starting `lhd` from
+init.
 
 Bring-up knobs (`/sys/module/bcm4774/parameters`, opened to the shell by `d2l_modules.sh`):
 - `spi_hz`, `spi_mode`, `fb_delay`: bus settings, applied on the next transfer;

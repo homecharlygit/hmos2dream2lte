@@ -1,4 +1,4 @@
-From 9abecdcef61977bba818b71938dc80cab7c6fd69 Mon Sep 17 00:00:00 2001
+From 5f8d2086efb7af9741cb98888c2ec587404bd8d3 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -23,7 +23,7 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../boot/dts/exynos/exynos8895-dream2lte.dts  | 108 +++
+ .../boot/dts/exynos/exynos8895-dream2lte.dts  | 120 +++
  .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 +----
  .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
  arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  16 +
@@ -90,7 +90,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 67 files changed, 4509 insertions(+), 186 deletions(-)
+ 67 files changed, 4521 insertions(+), 186 deletions(-)
  create mode 100644 arch/arm64/kernel/lse_emulate.c
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
@@ -115,7 +115,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 mm/ohos_memcg.c
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
-index a1fbe4ddd..fd39f29bb 100644
+index a1fbe4ddd..255a6011b 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 @@ -349,6 +349,8 @@ &mmc {
@@ -208,7 +208,7 @@ index a1fbe4ddd..fd39f29bb 100644
  	sd2_cd: sd2-cd-pins {
  		samsung,pins = "gpa1-5";
  		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-@@ -659,6 +712,40 @@ &usi1 {
+@@ -659,6 +712,52 @@ &usi1 {
  	status = "okay";
  };
  
@@ -224,6 +224,13 @@ index a1fbe4ddd..fd39f29bb 100644
 + */
 +&spi_10 {
 +	cs-gpios = <&gpe2 6 GPIO_ACTIVE_LOW>;
++	/*
++	 * The SPI clock is the USI08 clock / 4 and its gate does not pass rate requests up, so the bus ran at
++	 * 133.25 MHz / 4 = 33 MHz, faster than the chip's 26 MHz: it then repeats bytes. At most 104 MHz here gives
++	 * 533 MHz / 6 = 88.8 MHz, a 22.2 MHz bus.
++	 */
++	assigned-clocks = <&cmu_top CLK_DOUT_CMU_PERIC1_USI08>;
++	assigned-clock-rates = <104000000>;
 +
 +	status = "okay";
 +
@@ -243,13 +250,18 @@ index a1fbe4ddd..fd39f29bb 100644
 +		vdd-mcu-supply = <&vdd_mcu_1p8>;
 +		pinctrl-names = "default";
 +		pinctrl-0 = <&ssp_host_req &ssp_mcu_req &ssp_mcu_resp &ssp_pwr_en &ssp_gps_pwr_en>;
++
++		/* the chip changes MISO on the edge the Exynos samples on: sample 180 degrees later */
++		controller-data {
++			samsung,spi-feedback-delay = <2>;
++		};
 +	};
 +};
 +
  &usi12 {
  	samsung,mode = <USI_MODE_I2C0_1>;
  
-@@ -795,6 +882,13 @@ tsp_avdd: LDO35 {
+@@ -795,6 +894,13 @@ tsp_avdd: LDO35 {
  				regulator-min-microvolt = <3300000>;
  				regulator-max-microvolt = <3300000>;
  			};
@@ -263,7 +275,7 @@ index a1fbe4ddd..fd39f29bb 100644
  		};
  	};
  
-@@ -847,6 +941,13 @@ reboot-mode {
+@@ -847,6 +953,13 @@ reboot-mode {
  };
  
  &pinctrl_fsys0 {
@@ -277,7 +289,7 @@ index a1fbe4ddd..fd39f29bb 100644
  	usb_orientation: usb-orientation-pins {
  		samsung,pins = "gpi1-7";
  		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-@@ -885,3 +986,10 @@ sd2_pwr: sd2-pwr-pins {
+@@ -885,3 +998,10 @@ sd2_pwr: sd2-pwr-pins {
  		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
  	};
  };

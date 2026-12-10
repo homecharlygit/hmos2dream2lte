@@ -1,7 +1,7 @@
 # Sensors (and GPS) on the Galaxy S8+: plan
 
-State 2026-12-10: the chip is powered and talks over SPI; `lhd` runs on the phone and starts the patch download,
-which does not complete yet (see "Bring-up on the phone" below). No sensor reaches HarmonyOS yet.
+State 2026-12-10: the chip boots. `lhd` runs on the phone, downloads and verifies the patch (CohoSwordtail 307713)
+and the hub reports `ESW:READY` (`mcu_ready` = 1). No sensor data is read yet and nothing reaches HarmonyOS yet.
 
 ## The hardware
 
@@ -88,15 +88,21 @@ What was found and fixed:
     and `NvStorageDir` must be writable (it holds `.lhd.lock`).
 - **RX sampling.** The chip changes MISO on the edge the Exynos samples on, so every received byte was one bit late
   (the "status 0x80" errors).
-  - Fix: a 180° feedback delay (`FB_CLK_SEL` = 2; `fb_delay=2` module parameter for now).
-  - It belongs in the DT as `controller-data { samsung,spi-feedback-delay = <2>; }`.
+  - Fix: a 180° feedback delay (`FB_CLK_SEL` = 2), in the DT as
+    `controller-data { samsung,spi-feedback-delay = <2>; }`.
 - **Logging.** hilog rate-limits kernel messages; the driver's error prints are rate-limited so traces survive.
 
-Open problem: the chip answers each of `lhd`'s download packets with an LH frame (`B0 00 <seq> ... B0 01`), but
-the frame holds repeated bytes and fails its CRC. The kernel parser drops it and `lhd` reports `FD:Timeout Sync`.
-- Clock speed and SPI mode do not change this, and the chip's own length field counts the repeated bytes.
-- Next suspect: the transfer sequence. Samsung's `spi-s3c64xx` loads the FIFO, then asserts CS and starts the
-  clock; mainline asserts the GPIO chip select first.
+- **SPI clock.** The bus clock is the USI08 clock / 4, and the USI08 gate does not pass rate requests to the
+  divider, so `spi-max-frequency` was ignored. The bus ran at 133.25 MHz / 4 = 33 MHz, above the chip's 26 MHz.
+  - Symptom: the chip repeated bytes and every LH frame failed its CRC (`FD:Timeout Sync`).
+  - Fix: `assigned-clock-rates` on `CLK_DOUT_CMU_PERIC1_USI08` (at most 104 MHz gives 88.8 MHz, a 22.2 MHz bus).
+  - With that, `lhd` syncs: ROM `4774A0`, patch download 100%, verified, "MCU Transport Synchronized",
+    `ESW:READY`.
+
+Next: talk SSP to the hub through `/dev/bbd_shmd`. The AP sends a 9-byte header (`cmd`, `length`, `options`,
+`data`); for commands with a payload the hub then asks for it (AP2HUB_WRITE with the same `options`) and the AP
+sends it. Start with "add sensor" for the accelerometer and read its data packets, then write the HarmonyOS sensor
+VDI on top.
 
 Bring-up knobs (`/sys/module/bcm4774/parameters`, opened to the shell by `d2l_modules.sh`):
 - `spi_hz`, `spi_mode`, `fb_delay`: bus settings, applied on the next transfer;

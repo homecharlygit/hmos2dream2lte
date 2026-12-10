@@ -14,6 +14,7 @@
  */
 
 #include "hdi_drm_composition.h"
+#include "../../../aod/aod_display.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -729,6 +730,17 @@ void HdiDrmComposition::BlankScreen()
         bw = w;
         bh = h;
     }
+    int pid = CommitSingleFbLocked(blackFb, w, h);
+    int ret = pid > 0 ? 0 : -1;
+    DISPLAY_LOGI("blank: black frame %{public}dx%{public}d on plane %{public}d ret %{public}d errno %{public}d",
+        w, h, pid, ret, ret ? errno : 0);
+}
+
+/* show fb (w x h, full screen) on the plane we last used, every other plane of our CRTC off; returns the plane id
+ * or -1 (errno set) */
+int HdiDrmComposition::CommitSingleFbLocked(uint32_t fb, int w, int h)
+{
+    int fd = mDrmDevice->GetDrmFd();
     std::shared_ptr<DrmPlane> plane;
     for (auto &p : mPlanes) {
         if (p->GetId() == mLastPlaneFb) {
@@ -739,7 +751,7 @@ void HdiDrmComposition::BlankScreen()
         plane = mPrimPlanes[0];
     }
     if (!plane) {
-        return;
+        return -1;
     }
     drmModeAtomicReqPtr r = drmModeAtomicAlloc();
     for (auto &p : mPlanes) {
@@ -752,7 +764,7 @@ void HdiDrmComposition::BlankScreen()
         }
     }
     uint32_t pid = plane->GetId();
-    drmModeAtomicAddProperty(r, pid, plane->GetPropFbId(), blackFb);
+    drmModeAtomicAddProperty(r, pid, plane->GetPropFbId(), fb);
     drmModeAtomicAddProperty(r, pid, plane->GetPropCrtcId(), mCrtc->GetId());
     drmModeAtomicAddProperty(r, pid, plane->GetPropSrc_xId(), 0);
     drmModeAtomicAddProperty(r, pid, plane->GetPropSrc_yId(), 0);
@@ -768,9 +780,52 @@ void HdiDrmComposition::BlankScreen()
         usleep(17000);
         ret = drmModeAtomicCommit(fd, r, DRM_MODE_ATOMIC_ALLOW_MODESET, nullptr);
     }
+    int err = errno;
     drmModeAtomicFree(r);
-    DISPLAY_LOGI("blank: black frame %{public}dx%{public}d on plane %{public}u ret %{public}d errno %{public}d",
-        w, h, pid, ret, ret ? errno : 0);
+    errno = err;
+    return ret == 0 ? static_cast<int>(pid) : -1;
+}
+
+/* dream2lte AOD: see aod_clock.cpp */
+bool HmosAodDrawDigits(uint8_t *dst, uint32_t pitch, uint32_t frameW, uint32_t frameH, bool bgra,
+    const aod_disp_info &in, const uint8_t *font, size_t fontLen, const uint8_t *wall, size_t wallLen);
+
+bool HdiDrmComposition::AodShowClock(const aod_disp_info &info, const uint8_t *font, size_t fontLen,
+    const uint8_t *wallpaper, size_t wallpaperLen)
+{
+    std::lock_guard<std::mutex> lock(mApplyMutex);
+    if (mCompLayers.empty() || mCompLayers[0]->GetCurrentBuffer() == nullptr) {
+        DISPLAY_LOGE("aod clock: no frame on the panel");
+        return false;
+    }
+    /* the client buffer holds the always-on screen as HarmonyOS drew it; draw over a copy of it */
+    HdiLayerBuffer *lb = mCompLayers[0]->GetCurrentBuffer();
+    uint32_t drmFormat = DrmDevice::ConvertToDrmFormat(static_cast<PixelFormat>(lb->GetFormat()));
+    bool bgra = drmFormat == DRM_FORMAT_ARGB8888 || drmFormat == DRM_FORMAT_XRGB8888;
+    bool rgba = drmFormat == DRM_FORMAT_ABGR8888 || drmFormat == DRM_FORMAT_XBGR8888;
+    if (!bgra && !rgba) {
+        DISPLAY_LOGE("aod clock: frame format 0x%{public}x not handled", drmFormat);
+        return false;
+    }
+    uint8_t *map = nullptr;
+    uint32_t pitch = 0;
+    uint32_t fb = HmosAodCopyFrame(mDrmDevice->GetDrmFd(), *lb, drmFormat, &map, &pitch);
+    if (fb == 0 || map == nullptr) {
+        DISPLAY_LOGE("aod clock: no scanout buffer for the frame");
+        return false;
+    }
+    int w = lb->GetWight(), h = lb->GetHeight();
+    if (!HmosAodDrawDigits(map, pitch, static_cast<uint32_t>(w), static_cast<uint32_t>(h), bgra, info, font, fontLen,
+        wallpaper, wallpaperLen)) {
+        DISPLAY_LOGE("aod clock: layout does not fit the %{public}dx%{public}d frame", w, h);
+        return false;
+    }
+    int pid = CommitSingleFbLocked(fb, w, h);
+    if (pid < 0) {
+        DISPLAY_LOGE("aod clock: commit failed errno %{public}d", errno);
+        return false;
+    }
+    return true;
 }
 
 /* one plane (the client layer) on our CRTC, nothing else: the exact request

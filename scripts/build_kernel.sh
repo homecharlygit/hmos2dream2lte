@@ -141,6 +141,10 @@ DTB="$B/arch/arm64/boot/dts/exynos/$DTBNAME.dtb"
 say "building modules"
 "${M[@]}" modules
 rm -rf "$B/modinst" && "${M[@]}" INSTALL_MOD_PATH="$B/modinst" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+# out-of-tree: aod_emu (src/aod), the always-on display's /dev/aod in place of Huawei's sensorhub
+rm -rf "$B/aod" && cp -r "$REPO/src/aod" "$B/aod" && rm -f "$B/aod/"*.o "$B/aod/"*.ko "$B/aod/"*.mod*
+"${M[@]}" M="$B/aod" modules
+"${M[@]}" M="$B/aod" INSTALL_MOD_PATH="$B/modinst" INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=extra modules_install >/dev/null
 
 # ---- shim -----------------------------------------------------------------------------------------------------
 # BOOT is 40 MiB and also holds the HarmonyOS ramdisk and the DTBH: LZ4 the Image when it would not leave

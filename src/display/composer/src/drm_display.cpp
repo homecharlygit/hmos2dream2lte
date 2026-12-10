@@ -37,6 +37,11 @@ extern "C" IDisplayBufferVdi* CreateDisplayBufferVdi();
 #include "idisplay_buffer_vdi.h"
 
 #include <atomic>
+#include <thread>
+#include <poll.h>
+#include <sys/mman.h>
+#include <linux/dma-buf.h>
+#include "../../../aod/aod_display.h"
 namespace OHOS {
 namespace HDI {
 namespace DISPLAY {
@@ -188,6 +193,97 @@ int32_t DrmDisplay::GetDisplayPowerStatus(DispPowerStatus *status)
     return DISPLAY_SUCCESS;
 }
 
+/*
+ * dream2lte AOD clock: while the panel is kept on for the always-on screen, aod_emu signals /dev/aod_display at every
+ * minute boundary (it has woken the phone for it) and the digits are redrawn over the frame (aod_clock.cpp).
+ */
+namespace {
+std::atomic<bool> g_aodClockRun{false};
+std::thread g_aodClockThread;
+
+struct AodMap {
+    int fd = -1;
+    void *p = MAP_FAILED;
+    size_t len = 0;
+    bool Get(int dev, uint32_t index)
+    {
+        aod_disp_fb_req req = {};
+        req.index = index;
+        if (ioctl(dev, AOD_DISP_GET_FB, &req) != 0) {
+            return false;
+        }
+        fd = req.fd;
+        len = req.len;
+        p = mmap(nullptr, len, PROT_READ, MAP_SHARED, fd, 0);
+        if (p == MAP_FAILED) {
+            return false;
+        }
+        struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
+        ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+        return true;
+    }
+    ~AodMap()
+    {
+        if (p != MAP_FAILED) {
+            struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
+            ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+            munmap(p, len);
+        }
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+};
+
+void AodClockLoop(HdiDrmComposition *comp)
+{
+    int dev = open("/dev/aod_display", O_RDWR | O_CLOEXEC);
+    if (dev < 0) {
+        HmosKlog("composer: aod clock: /dev/aod_display: errno %d", errno);
+        return;
+    }
+    HmosKlog("composer: aod clock running");
+    while (g_aodClockRun.load()) {
+        struct pollfd p = { dev, POLLIN, 0 };
+        if (poll(&p, 1, 500) <= 0 || !(p.revents & POLLIN)) {
+            continue;
+        }
+        aod_disp_info info = {};
+        if (ioctl(dev, AOD_DISP_INFO, &info) == 0 && info.active && g_aodClockRun.load() && comp != nullptr) {
+            AodMap font, wall;
+            bool ok = font.Get(dev, AOD_FB_FONT) && wall.Get(dev, AOD_FB_WALLPAPER) &&
+                comp->AodShowClock(info, static_cast<const uint8_t *>(font.p), font.len,
+                    static_cast<const uint8_t *>(wall.p), wall.len);
+            HmosKlog("composer: aod clock %02u:%02u %s", info.hour, info.minute, ok ? "shown" : "failed");
+        }
+        ioctl(dev, AOD_DISP_DONE);
+    }
+    close(dev);
+    HmosKlog("composer: aod clock stopped");
+}
+
+void AodClockStart(HdiDrmComposition *comp)
+{
+    if (g_aodClockRun.exchange(true)) {
+        return;
+    }
+    if (g_aodClockThread.joinable()) {
+        g_aodClockThread.join();
+    }
+    g_aodClockThread = std::thread(AodClockLoop, comp);
+}
+
+void AodClockStop()
+{
+    if (!g_aodClockRun.exchange(false)) {
+        return;
+    }
+    if (g_aodClockThread.joinable()) {
+        g_aodClockThread.join();
+    }
+}
+} // namespace
+
 int32_t DrmDisplay::SetDisplayPowerStatus(DispPowerStatus status)
 {
     static int32_t fb_fd  = -1;
@@ -285,15 +381,18 @@ int32_t DrmDisplay::SetDisplayPowerStatus(DispPowerStatus status)
         if (aodRunning()) {
             keepOn(true);
             err = 0;
+            AodClockStart(GetDrmComposition());
             HmosKlog("composer: SetDisplayPowerStatus %u (was %u): AOD, panel kept on", st,
                 static_cast<uint32_t>(mPowerStatus));
         } else {
+            AodClockStop();
             keepOn(false);
             err = ioctl(fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN);
             blanked = err >= 0;
             HmosKlog("composer: SetDisplayPowerStatus %u (was %u): blank", st, static_cast<uint32_t>(mPowerStatus));
         }
     } else if (status == POWER_STATUS_ON) {
+        AodClockStop();
         keepOn(false);
         err = 0;
         /* an fbdev unblank re-commits the fbdev client's own mode set: only when the panel really was blanked */

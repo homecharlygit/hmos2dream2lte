@@ -47,4 +47,23 @@ for m in $(cat /vendor/modules/modules.load); do
   n=$((n + 1))
 done
 log "$n modules loaded"
+# MFC (s5p-mfc): the codec service opens /dev/video0 (decoder) and /dev/video1 (encoder). ueventd gives them to
+# camera_host; hand them over as soon as they exist, before the boot animation plays its video (patch
+# 54-mfc-access does it again at boot completed). Wait a moment after the node appears so ueventd has set its owner.
+i=0
+while [ $i -lt 30 ] && [ ! -c /dev/video1 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 0.2
+for v in /dev/video0 /dev/video1; do
+  [ -c $v ] || continue
+  chown 3031:3031 $v; chmod 0666 $v
+done
+[ -c /dev/video0 ] && log "MFC nodes for the codec service" || log "no /dev/video0 (s5p-mfc)"
+# always-on display (aod_emu): /dev/aod_display tells the display composer (composer_host, uid 3036) when to redraw
+# the clock
+i=0
+while [ $i -lt 20 ] && [ ! -c /dev/aod_display ]; do sleep 0.1; i=$((i + 1)); done
+if [ -c /dev/aod_display ]; then
+  chown 3036:3036 /dev/aod_display; chmod 0660 /dev/aod_display
+  log "AOD clock node for the composer"
+fi
 wifi_mac

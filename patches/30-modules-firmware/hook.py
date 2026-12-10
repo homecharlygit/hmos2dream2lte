@@ -22,6 +22,7 @@ ROOTS = [
     "hci_uart",                                                    # Bluetooth (BCM protocol built in)
     "snd-soc-dream2lte", "snd-soc-cs47l92", "snd-soc-max98506",    # sound card + its codecs (bound by device)
     "s5p-mfc",                                                     # video decoder
+    "aod-emu",                                                     # always-on display clock (src/aod, out of tree)
 ]
 
 ABOX_FILES = ["SoundBoosterParam.bin", "dsm.bin", "dsm_tune.bin", "APBargeIn_AUDIO_SLSI.bin",
@@ -65,6 +66,8 @@ def _load_order(mdir, ctx):
         m = by_name.get(r.replace("_", "-"))
         if m:
             visit(m)
+        elif r == "aod-emu":
+            ctx.warn("  aod_emu not built (scripts/build_kernel.sh builds src/aod): the AOD clock will not update")
         elif not r.startswith("brcmfmac-"):
             ctx.warn("  module %s not built (check kernel-out/kernel.config)" % r)
     return order

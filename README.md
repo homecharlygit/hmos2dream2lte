@@ -36,7 +36,7 @@ docs/BUILD_AND_FLASH.md, "Galaxy S8".
 | Torch LED | 🔧 Kernel LED `white:torch` works; the Control Center toggle needs a camera HDI service |
 | Status bar / live-view capsule | ✅ Laid out for a screen without a camera hole |
 | hdc (USB debugging) | ✅ `hdc shell`, `hdc file`, `uinput` from a PC; Developer Mode is on at every boot |
-| Always-on display | 🔧 Panel stays on with the AOD screen, but the clock does not update yet (HarmonyOS expects Huawei's sensorhub `/dev/aod`) |
+| Always-on display | ✅ HarmonyOS's own AOD screen and clock style; the clock updates every minute (`aod_emu` stands in for Huawei's sensorhub `/dev/aod`, the composer redraws the digits). The burn-in shift is not applied yet |
 | Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
 | Cameras, sensors, fingerprint, NFC, GPS | ❌ No |
 | Hardware video decoding (MFC) | ✅ H.264 and HEVC on the Exynos MFC (1080p: 154 / 189 fps); other formats and encoding use the software codecs |

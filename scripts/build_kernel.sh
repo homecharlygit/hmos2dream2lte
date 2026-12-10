@@ -141,10 +141,13 @@ DTB="$B/arch/arm64/boot/dts/exynos/$DTBNAME.dtb"
 say "building modules"
 "${M[@]}" modules
 rm -rf "$B/modinst" && "${M[@]}" INSTALL_MOD_PATH="$B/modinst" INSTALL_MOD_STRIP=1 modules_install >/dev/null
-# out-of-tree: aod_emu (src/aod), the always-on display's /dev/aod in place of Huawei's sensorhub
-rm -rf "$B/aod" && cp -r "$REPO/src/aod" "$B/aod" && rm -f "$B/aod/"*.o "$B/aod/"*.ko "$B/aod/"*.mod*
-"${M[@]}" M="$B/aod" modules
-"${M[@]}" M="$B/aod" INSTALL_MOD_PATH="$B/modinst" INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=extra modules_install >/dev/null
+# out of tree: aod_emu (src/aod), the always-on display's /dev/aod in place of Huawei's sensorhub, and bcm4774
+# (src/sensorhub), the SPI transport and bridge for the Broadcom location/sensor hub
+for x in aod sensorhub; do
+  rm -rf "$B/$x" && cp -r "$REPO/src/$x" "$B/$x" && rm -f "$B/$x/"*.o "$B/$x/"*.ko "$B/$x/"*.mod*
+  "${M[@]}" M="$B/$x" modules
+  "${M[@]}" M="$B/$x" INSTALL_MOD_PATH="$B/modinst" INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=extra modules_install >/dev/null
+done
 
 # ---- shim -----------------------------------------------------------------------------------------------------
 # BOOT is 40 MiB and also holds the HarmonyOS ramdisk and the DTBH: LZ4 the Image when it would not leave

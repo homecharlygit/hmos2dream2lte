@@ -66,4 +66,19 @@ if [ -c /dev/aod_display ]; then
   chown 3036:3036 /dev/aod_display; chmod 0660 /dev/aod_display
   log "AOD clock node for the composer"
 fi
+# location/sensor hub (bcm4774): the device nodes and the chip's power switches for lhd. 0666 while the sensor hub is
+# brought up (lhd runs from the hdc shell); to be narrowed to lhd's user
+i=0
+while [ $i -lt 20 ] && [ ! -c /dev/ttyBCM ]; do sleep 0.1; i=$((i + 1)); done
+if [ -c /dev/ttyBCM ]; then
+  sleep 0.2
+  chmod 0666 /dev/ttyBCM /dev/bbd_shmd /dev/bbd_sensor /dev/bbd_control /dev/bbd_patch
+  for d in /sys/bus/spi/drivers/bcm4774-ssp/spi*; do
+    chmod 0666 $d/mcu_power $d/gps_pwr_en 2>/dev/null
+  done
+  chmod 0666 /sys/module/bcm4774/parameters/spi_hz /sys/module/bcm4774/parameters/spi_mode \
+    /sys/module/bcm4774/parameters/spi_trace /sys/module/bcm4774/parameters/status_mask \
+    /sys/module/bcm4774/parameters/fb_delay 2>/dev/null
+  log "location/sensor hub nodes for lhd"
+fi
 wifi_mac

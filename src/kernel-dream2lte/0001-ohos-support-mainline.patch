@@ -1,4 +1,4 @@
-From d5988c305a1c13c277a52c85dcdcecba82466989 Mon Sep 17 00:00:00 2001
+From 9abecdcef61977bba818b71938dc80cab7c6fd69 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -23,7 +23,7 @@ mainline Linux 7.3 with the dream2lte-mainline patches:
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../boot/dts/exynos/exynos8895-dream2lte.dts  |  34 +
+ .../boot/dts/exynos/exynos8895-dream2lte.dts  | 108 +++
  .../boot/dts/exynos/exynos8895-dreamlte.dts   | 199 +----
  .../boot/dts/exynos/exynos8895-pinctrl.dtsi   |   7 +
  arch/arm64/boot/dts/exynos/exynos8895.dtsi    |  16 +
@@ -65,6 +65,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/power/supply/max17042_battery.c       |  14 +-
  drivers/power/supply/max77865_charger.c       |  53 ++
  drivers/regulator/s2mpb02-regulator.c         | 160 ++++
+ drivers/regulator/s2mps17-regulator.c         |   3 +
  drivers/tty/sysrq.c                           |  12 +
  fs/Makefile                                   |   1 +
  fs/fs_struct.c                                |  10 +
@@ -89,7 +90,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  mm/ohos_memcg.c                               | 107 +++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 66 files changed, 4432 insertions(+), 186 deletions(-)
+ 67 files changed, 4509 insertions(+), 186 deletions(-)
  create mode 100644 arch/arm64/kernel/lse_emulate.c
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
@@ -114,7 +115,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 mm/ohos_memcg.c
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
-index a1fbe4ddd..c0ccb4d96 100644
+index a1fbe4ddd..fd39f29bb 100644
 --- a/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos8895-dream2lte.dts
 @@ -349,6 +349,8 @@ &mmc {
@@ -167,7 +168,116 @@ index a1fbe4ddd..c0ccb4d96 100644
  			vt_vddd: ldo5 {
  				regulator-name = "vddd_1p05_vt";
  				regulator-min-microvolt = <1050000>;
-@@ -885,3 +912,10 @@ sd2_pwr: sd2-pwr-pins {
+@@ -498,6 +525,19 @@ front_vcm: lens@c {
+ };
+ 
+ &pinctrl_peric1 {
++	/* location/sensor hub (BCM4774): AP-to-chip request line and the GPS/hub enable */
++	ssp_mcu_req: ssp-mcu-req-pins {
++		samsung,pins = "gpe6-1";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
++	ssp_gps_pwr_en: ssp-gps-pwr-en-pins {
++		samsung,pins = "gpf0-3";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
++	};
++
+ 	cam_mclk1: cam-mclk1-pins {
+ 		samsung,pins = "gpk0-1";
+ 		samsung,pin-function = <2>;
+@@ -520,6 +560,19 @@ &pcie_wifi0 {
+ };
+ 
+ &pinctrl_alive {
++	/* location/sensor hub: chip-to-AP interrupt, and the hub enable the vendor DT holds high */
++	ssp_host_req: ssp-host-req-pins {
++		samsung,pins = "gpa3-4";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
++	};
++
++	ssp_pwr_en: ssp-pwr-en-pins {
++		samsung,pins = "gpa4-6";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
+ 	sd2_cd: sd2-cd-pins {
+ 		samsung,pins = "gpa1-5";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+@@ -659,6 +712,40 @@ &usi1 {
+ 	status = "okay";
+ };
+ 
++&usi8 {
++	samsung,mode = <USI_MODE_SPI>;
++
++	status = "okay";
++};
++
++/*
++ * Broadcom BCM4774: GNSS and the sensor hub (accelerometer, gyroscope, magnetometer, light, proximity, pressure)
++ * in one chip. Driver: hmos2dream2lte src/sensorhub (bcm4774.ko); Broadcom's lhd loads its RAM patch.
++ */
++&spi_10 {
++	cs-gpios = <&gpe2 6 GPIO_ACTIVE_LOW>;
++
++	status = "okay";
++
++	location-hub@0 {
++		compatible = "brcm,bcm4774-ssp";
++		reg = <0>;
++		spi-max-frequency = <26000000>;
++		spi-cpol;
++		spi-cpha;
++
++		host-req-gpios = <&gpa3 4 GPIO_ACTIVE_HIGH>;
++		mcu-req-gpios = <&gpe6 1 GPIO_ACTIVE_HIGH>;
++		mcu-resp-gpios = <&gpi1 5 GPIO_ACTIVE_HIGH>;
++		mcu-power-gpios = <&gpa4 6 GPIO_ACTIVE_HIGH>;
++		gps-power-gpios = <&gpf0 3 GPIO_ACTIVE_HIGH>;
++		/* board revision 10 (SM-G955F rev05): the hub runs from S2MPS17 LDO38 */
++		vdd-mcu-supply = <&vdd_mcu_1p8>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&ssp_host_req &ssp_mcu_req &ssp_mcu_resp &ssp_pwr_en &ssp_gps_pwr_en>;
++	};
++};
++
+ &usi12 {
+ 	samsung,mode = <USI_MODE_I2C0_1>;
+ 
+@@ -795,6 +882,13 @@ tsp_avdd: LDO35 {
+ 				regulator-min-microvolt = <3300000>;
+ 				regulator-max-microvolt = <3300000>;
+ 			};
++
++			/* location/sensor hub (BCM4774) core supply, switched by its driver for lhd */
++			vdd_mcu_1p8: LDO38 {
++				regulator-name = "vdd_mcu_1p8";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++			};
+ 		};
+ 	};
+ 
+@@ -847,6 +941,13 @@ reboot-mode {
+ };
+ 
+ &pinctrl_fsys0 {
++	/* location/sensor hub: the chip's answer to mcu-req */
++	ssp_mcu_resp: ssp-mcu-resp-pins {
++		samsung,pins = "gpi1-5";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
++	};
++
+ 	usb_orientation: usb-orientation-pins {
+ 		samsung,pins = "gpi1-7";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+@@ -885,3 +986,10 @@ sd2_pwr: sd2-pwr-pins {
  		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
  	};
  };
@@ -4619,6 +4729,34 @@ index 476f5569c..f300ff4e7 100644
  	return 0;
  }
  
+diff --git a/drivers/regulator/s2mps17-regulator.c b/drivers/regulator/s2mps17-regulator.c
+index df2d4847d..696440b54 100644
+--- a/drivers/regulator/s2mps17-regulator.c
++++ b/drivers/regulator/s2mps17-regulator.c
+@@ -20,6 +20,7 @@
+ #define S2MPS17_REG_L33CTRL		0x5e
+ #define S2MPS17_REG_L34CTRL		0x5f
+ #define S2MPS17_REG_L35CTRL		0x60
++#define S2MPS17_REG_L38CTRL		0x63
+ 
+ #define S2MPS17_LDO_VSEL_MASK		0x3f
+ #define S2MPS17_LDO_N_VOLTAGES		(S2MPS17_LDO_VSEL_MASK + 1)
+@@ -34,6 +35,7 @@ enum s2mps17_regulators {
+ 	S2MPS17_LDO33,
+ 	S2MPS17_LDO34,
+ 	S2MPS17_LDO35,
++	S2MPS17_LDO38,
+ 	S2MPS17_REGULATOR_MAX,
+ };
+ 
+@@ -73,6 +75,7 @@ static const struct regulator_desc s2mps17_regulators[] = {
+ 	S2MPS17_LDO(33, 700000, 12500),
+ 	S2MPS17_LDO(34, 700000, 25000),
+ 	S2MPS17_LDO(35, 1800000, 25000),
++	S2MPS17_LDO(38, 700000, 25000),
+ };
+ 
+ static const struct regmap_config s2mps17_regmap_config = {
 diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
 index c2e4b31b6..89e5a1c34 100644
 --- a/drivers/tty/sysrq.c

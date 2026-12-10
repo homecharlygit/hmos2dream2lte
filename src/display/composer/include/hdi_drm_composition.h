@@ -25,6 +25,8 @@
 #include "hdi_device_common.h"
 #include "hdi_drm_layer.h"
 
+struct aod_disp_info;
+
 namespace OHOS {
 namespace HDI {
 namespace DISPLAY {
@@ -58,6 +60,9 @@ public:
     void DiagnoseCommit(uint32_t fbId, int w, int h);
     int32_t CommitMinimal(uint64_t *outFence);
     void BlankScreen();
+    /* dream2lte AOD: redraw the clock digits over the frame on the panel (aod_display.h); false if not shown */
+    bool AodShowClock(const struct aod_disp_info &info, const uint8_t *font, size_t fontLen, const uint8_t *wallpaper,
+        size_t wallpaperLen);
     bool AddOverlayPlane(drmModeAtomicReqPtr pset, uint32_t fb, int w, int h);
     int32_t AddRelight(drmModeAtomicReqPtr pset, std::unique_ptr<DrmModeBlock> &block);
     void VerboseKeepAlive();
@@ -69,6 +74,8 @@ private:
     int32_t SetCrtcProperty(DrmPlane &drmPlane, drmModeAtomicReqPtr pset, int32_t bufferW, int32_t bufferH);
     int32_t RemoveUnusePlane(drmModeAtomicReqPtr pset);
     int32_t FindPlaneAndApply(drmModeAtomicReqPtr pset);
+    /* show one full-screen framebuffer on our plane alone (mApplyMutex held) */
+    int CommitSingleFbLocked(uint32_t fb, int w, int h);
     std::shared_ptr<DrmDevice> mDrmDevice;
     std::shared_ptr<DrmConnector> mConnector;
     std::shared_ptr<DrmCrtc> mCrtc;

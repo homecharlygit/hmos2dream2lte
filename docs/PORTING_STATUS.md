@@ -20,6 +20,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | LSE atomics emulation (`lse_emulate.c`) | ✅ LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}, SWP, CAS, CASP and LDAPR trapped at EL0 and redone with LDXR/STLXR loops; `src/tests/lse_test.c` passes (6 threads) |
 | CMA | ✅ 256 MB (Kconfig). `cma=512M` does not fit below 4 GB between the firmware carve-outs: the kernel then reserves none (no display, no MFC) |
 | modules (`kernel-out/modules`) | ✅ WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
+| AOD sensorhub emulation (`src/aod`, `aod_emu.ko`, out of tree) | ✅ `/dev/aod` for aod_service (ioctl protocol recovered from libaod_service), `aod_heap` dma-buf heap for its bitmaps, RTC alarm at every minute boundary while the AOD is up, `/dev/aod_display` for the composer (`aod_display.h`). Held awake about 70 ms per minute |
 
 ## Build pipeline
 
@@ -37,7 +38,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | Patch | State | Notes |
 |---|---|---|
 | 00-core | ✅ | fstab from device.json, `/dev/block/by-name` through `default_boot_device` |
-| 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame). Full-screen window buffers stay out of CMA below 96 MB free; a non-contiguous frame is shown through a copy into two buffers the composer reserves at its first frame |
+| 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame). Full-screen window buffers stay out of CMA below 96 MB free; a non-contiguous frame is shown through a copy into two buffers the composer reserves at its first frame. On AOD minute ticks the composer redraws the clock digits from aod_service's bitmaps over a copy of the frame on the panel |
 | 11-gpu-mesa | ✅ | Mesa panfrost + G71 derivative fix, `persist.sys.graphic.GpuApitype 0` (no Vulkan driver) |
 | 15-no-crash-reboot, 20-userauth-no-tee, 21-huks-software, 46-pin-lock | ✅ | userspace only |
 | 37-kirin-daemons-off, 41-chipset-vsync-stub | ✅ | userspace only |
@@ -49,10 +50,10 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 12-no-cutout | ✅ | removes the Pura 70 camera hole from display_manager_config.xml: status bar and capsule laid out for the S8+ |
 | 38-hdc | ✅ | configfs gadget on the DWC3 (10c00000.usb) for hdcd, Developer Mode set at boot (HarmonyOS's own switch reboots into the updater, which is TWRP here). PC side: the OpenHarmony SDK's `toolchains/hdc` plus `tools/51-hdc.rules` |
 | 53-opencl-stub | ✅ | stub `libGLES_mali.so` for libopencl_wrapper (it called a NULL `clGetPlatformIDs`: the photo viewer crashed) |
-| 54-mfc-access | ✅ | `/dev/video0/1` for the codec service after boot (0666 for now: the decoder runs in av_codec_service, uid 1013) |
+| 54-mfc-access | ✅ | `/dev/video0/1` for the codec service (0666 for now: the decoder runs in av_codec_service, uid 1013). `d2l_modules.sh` (30) already hands them over when s5p-mfc loads: the boot animation video is decoded on the MFC before boot completes, and it was skipped when the nodes were still closed |
 | 55-no-kirin-npu | ✅ | stub `libneural_network_runtime_ext.so`: NNRt no longer loads the HiAI plugin (FP16 code, SIGILL) |
 | 56-hdr-photos-off | ✅ | `const.display.hdr_picture_support=false` (sys_prod hook), `rosen.hdrimage.enable=0`, `const.theme.cammover.enabled=false` (the wallpaper depth effect searched for a Kirin NPU and crashed) |
-| 57-mfc-omx | ✅ | OMX core with MFC H.264/HEVC decoders replacing Huawei's `libOMX_Core.z.so`, see docs/MFC_CODEC_PLAN.md |
+| 57-mfc-omx | ✅ | OMX core with MFC H.264/HEVC decoders replacing Huawei's `libOMX_Core.z.so`, see docs/MFC_CODEC_PLAN.md. It offers no hardware decoder when `/dev/video0` cannot be opened (the software decoder is used), and reports the real visible crop after the first frame |
 | 60-debug-tools | ✅ | off by default |
 | 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |

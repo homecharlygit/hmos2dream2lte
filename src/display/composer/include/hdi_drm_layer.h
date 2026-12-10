@@ -26,6 +26,10 @@ namespace OHOS {
 namespace HDI {
 namespace DISPLAY {
 const int INVALID_DRM_ID = 0;
+/* dream2lte AOD: copy the frame in hdl into the next reserved scanout buffer; returns its fb id (0 on failure) and its
+ * pixels in *map / *pitch, for drawing over the copy */
+uint32_t HmosAodCopyFrame(int drmFd, HdiLayerBuffer &hdl, uint32_t drmFormat, uint8_t **map, uint32_t *pitch);
+
 class DrmGemBuffer {
 public:
     DrmGemBuffer(int drmFd, HdiLayerBuffer &hdl, int acquireFence = -1);

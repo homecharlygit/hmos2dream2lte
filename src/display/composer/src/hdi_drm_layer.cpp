@@ -177,6 +177,20 @@ uint32_t CopyToFallback(int drmFd, HdiLayerBuffer &hdl, uint32_t drmFormat, int 
 }
 } // namespace
 
+uint32_t HmosAodCopyFrame(int drmFd, HdiLayerBuffer &hdl, uint32_t drmFormat, uint8_t **map, uint32_t *pitch)
+{
+    std::lock_guard<std::mutex> lock(g_fbCacheLock);
+    ReserveFallback(drmFd);
+    int used = g_fallbackNext;
+    uint32_t fb = CopyToFallback(drmFd, hdl, drmFormat, -1);
+    if (fb == 0) {
+        return 0;
+    }
+    *map = g_fallback[used].map;
+    *pitch = g_fallback[used].pitch;
+    return fb;
+}
+
 void DrmGemBuffer::Init(int drmFd, HdiLayerBuffer &hdl)
 {
     int ret;

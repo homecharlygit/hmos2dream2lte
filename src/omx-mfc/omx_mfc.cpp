@@ -429,6 +429,32 @@ private:
         return r;
     }
 
+    /* The MFC fills its crop registers when it displays a frame: right after the header G_SELECTION gives the
+     * aligned size (1280 for a 1256 wide H.264 stream). Ask again once a frame is out; true if the visible
+     * rectangle changed. */
+public:
+    bool RefreshCrop()
+    {
+        v4l2_selection sel = {};
+        sel.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        sel.target = V4L2_SEL_TGT_COMPOSE;
+        if (Ioctl(VIDIOC_G_SELECTION, &sel) != 0 || sel.r.width == 0 || sel.r.height == 0 || sel.r.left < 0 ||
+            sel.r.top < 0 || static_cast<uint32_t>(sel.r.left) + sel.r.width > codedW ||
+            static_cast<uint32_t>(sel.r.top) + sel.r.height > codedH) {
+            return false;
+        }
+        if (static_cast<uint32_t>(sel.r.left) == visLeft && static_cast<uint32_t>(sel.r.top) == visTop &&
+            sel.r.width == visW && sel.r.height == visH) {
+            return false;
+        }
+        visLeft = static_cast<uint32_t>(sel.r.left);
+        visTop = static_cast<uint32_t>(sel.r.top);
+        visW = sel.r.width;
+        visH = sel.r.height;
+        return true;
+    }
+
+private:
     bool SetupCapture(const v4l2_format &g)
     {
         codedW = g.fmt.pix_mp.width;
@@ -988,6 +1014,12 @@ private:
             r->nTop = 0;
             r->nWidth = v.nFrameWidth;
             r->nHeight = v.nFrameHeight;
+            if (cropValid_ && crop_[0] + crop_[2] <= v.nFrameWidth && crop_[1] + crop_[3] <= v.nFrameHeight) {
+                r->nLeft = static_cast<OMX_S32>(crop_[0]);
+                r->nTop = static_cast<OMX_S32>(crop_[1]);
+                r->nWidth = crop_[2];
+                r->nHeight = crop_[3];
+            }
             return OMX_ErrorNone;
         }
         LOGW("GetConfig index 0x%{public}x unsupported", index);
@@ -1343,6 +1375,8 @@ private:
         bool changed;
         {
             std::lock_guard<std::mutex> lk(mu_);
+            cropValid_ = false;
+            cropChecked_ = false;
             const auto &v = ports_[OUT_PORT].def.format.video;
             changed = v.nFrameWidth != mfc_.visW || v.nFrameHeight != mfc_.visH;
             if (changed) {
@@ -1515,6 +1549,19 @@ private:
                 pending_.push_back(fr);
             }
             mfc_.DequeueInputs();
+            if (!cropChecked_ && !pending_.empty()) {
+                cropChecked_ = true;
+                if (mfc_.RefreshCrop()) {
+                    {
+                        std::lock_guard<std::mutex> lk(mu_);
+                        crop_ = {0, 0, mfc_.visW, mfc_.visH}; /* CopyFrame puts the visible area at 0,0 */
+                        cropValid_ = true;
+                    }
+                    LOGI("crop changes to %{public}u,%{public}u %{public}ux%{public}u", mfc_.visLeft, mfc_.visTop,
+                         mfc_.visW, mfc_.visH);
+                    Event(OMX_EventPortSettingsChanged, OUT_PORT, OMX_IndexConfigCommonOutputCrop);
+                }
+            }
         }
         for (;;) {
             OMX_BUFFERHEADERTYPE *h = nullptr;
@@ -1628,6 +1675,10 @@ private:
     std::deque<Frame> pending_;
     bool eosPending_ = false;
     bool eosWithoutStream_ = false;
+    /* visible rectangle reported after the first frame (left, top, width, height) */
+    std::array<uint32_t, 4> crop_ {};
+    bool cropValid_ = false;
+    bool cropChecked_ = false;
     uint64_t frames_ = 0;
     unsigned inputsSeen_ = 0;
 };
@@ -1681,6 +1732,15 @@ OMX_API OMX_ERRORTYPE OMX_APIENTRY OMX_GetHandle(OMX_HANDLETYPE *handle, OMX_STR
         LOGW("component %{public}s not available on the MFC", name ? name : "(null)");
         return OMX_ErrorComponentNotFound;
     }
+    /* No component without a usable MFC (not loaded yet, or its node not yet handed to us early in boot): the
+     * codec framework then falls back to the software decoder instead of a component that fails in Executing. */
+    int probe = open(MFC_DEV, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (probe < 0) {
+        LOGW("%{public}s: cannot open %{public}s (%{public}d), not offering the hardware decoder", ci->name,
+             MFC_DEV, errno);
+        return OMX_ErrorInsufficientResources;
+    }
+    close(probe);
     auto *c = new (std::nothrow) Component(*ci);
     if (c == nullptr) {
         return OMX_ErrorInsufficientResources;

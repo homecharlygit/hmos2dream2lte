@@ -1,0 +1,115 @@
+# Sensors (and GPS) on the Galaxy S8+: plan
+
+State 2026-12-10: the chip is powered and talks over SPI; `lhd` runs on the phone and starts the patch download,
+which does not complete yet (see "Bring-up on the phone" below). No sensor reaches HarmonyOS yet.
+
+## The hardware
+
+The S8+ has no separate sensor hub MCU. The **Broadcom BCM4774** GNSS chip (the vendor DT calls it `BCM4773`,
+ASIC version 0x4774A1) also runs the sensor hub firmware: accelerometer, gyroscope, magnetometer, light, proximity,
+pressure and the virtual sensors (step counter, significant motion...) are all behind it.
+
+- **Bus:** SPI on USI8 (`spi@108c0000`, mainline `spi_10`), 26 MHz, mode 3, chip select gpe2-6.
+- **GPIOs:**
+  - `ssp-host-req` gpa3-4: AP to chip, "I want to talk".
+  - `ssp-mcu-req` gpe6-1: chip to AP, interrupt.
+  - `ssp-mcu-resp` gpi1-5.
+  - `ssp-batch-wake-irq` gpa2-5.
+  - `ssp-pwr-en` gpa4-6.
+  - GPS power (hub enable) gpf0-3.
+- **Firmware:** the chip runs a RAM patch (`CohoSw`, about 500 KB) that is downloaded at every power-up. Samsung
+  ships it inside the kernel source as `bbd_patch_file_dream_p.h` and exposes it as `/dev/bbd_patch`.
+
+Sources: Samsung's S8 kernel (mirror `github.com/Exynos8895/android_kernel_samsung_universal8895`, lineage-19.1, sparse
+checkout in `ref/s8-kernel`, not published): `drivers/sensorhub/brcm` and `arch/arm64/boot/dts/exynos/
+exynos8895-dream2lte_eur_open_*.dts`. The stock vendor dump has `lhd`, `gpsd` and `/vendor/etc/sensor/lhd.conf`.
+
+## How Samsung's stack works
+
+```
+BCM4774 <-SPI/SSI-> bcm_gps_spi.c (kernel, /dev/ttyBCM)
+                        |  bbd_rpc_lh.c: "LH" transport (framing, escaping, reliable packets)
+                        |-- sensor packets ------> bbd_sensor_write -> SSP driver (ssp_*.c) -> IIO / input
+                        `-- everything else -----> /dev/ttyBCM -> lhd (Broadcom, closed)
+SSP driver -> bbd_send_packet -> /dev/bbd_sensor -> lhd wraps it in RPC -> /dev/ttyBCM -> chip
+lhd: powers the chip (/sys/class/sec/sensorhub/mcu_power, /sys/class/sec/gps/GPS_PWR_EN/value), downloads the
+     patch from /dev/bbd_patch, keeps the link alive, talks to the kernel through /dev/bbd_control, serves GPS to
+     gpsd over tcp:127.0.0.1:300
+```
+
+The SPI transport, the receive side of the LH framing and the whole SSP sensor protocol are GPL kernel code (about
+3,400 lines for `bbdpl/`, 19,000 for the SSP driver with its factory code). **Booting the chip** (power, patch
+download), **sending** sensor commands (RPC wrapping) and **GPS** are in the closed `lhd` / `gpsd`, so `lhd` has to
+run.
+
+## Plan
+
+1. **Run `lhd` as it is.** It is a small (277 KB) bionic binary that needs `liblog`, `libutils`,
+   `libhardware_legacy`, `libc++`, `libc`, `libm` and `libdl`.
+   - On the PC it already starts under `qemu-aarch64-static` with the bionic linker and libraries from an Android 16
+     system image (`linker64 /vendor/bin/lhd /vendor/etc/sensor/lhd.conf`).
+   - On the phone: ship that minimal bionic tree in /vendor (its own linker, run through `linker64 <program>`) and
+     start it from init. Fallback if that fails: reimplement the patch download from `lhd`
+     (`firmware_downloader.cpp`; its debug strings are kept).
+2. **Kernel, out of tree (`src/sensorhub`, `bcm4774.ko`): done, untested.** `bbdpl/` ported to 7.3: gpiod,
+   wakeup sources, ktime, dynamic device numbers. No SSP driver in the kernel:
+   - `/dev/bbd_shmd` gives userspace the sensor hub packets (read) and takes one command packet per `write()`.
+   - The power lines are sysfs files of the SPI device, `mcu_power` and `gps_pwr_en`. Our `lhd.conf` must point
+     `GpioNPowerPath` / `GpioNStdbyPath` at them; the vendor paths under `/sys/class/sec` don't exist.
+   - `/dev/bbd_patch` serves the firmware file `bcm4774_patch.txt`. `tools/bcm4774_patch.py` makes it from
+     Samsung's `bbd_patch_file_dream_p.h` (500,705-byte blob, checked against its header).
+   - `/sys/class/bbd/bbd_control/mcu_ready` shows when lhd reports the hub ready (`ESW:READY`).
+3. **DT: done, untested.** `usi8` in SPI mode, `spi_10` with chip select gpe2-6, node `location-hub@0`
+   (`brcm,bcm4774-ssp`) with `host-req`, `mcu-req`, `mcu-resp`, `mcu-power` and `gps-power` GPIOs. In
+   `src/kernel-dream2lte/0001-ohos-support-mainline.patch`.
+4. **HarmonyOS sensor service:** replace Huawei's `libhdi_sensor_impl.z.so` (which talks to Huawei's sensor hub) with
+   one that speaks the SSP protocol over `/dev/bbd_shmd`:
+   - enable sensors (`MSG2SSP_INST_BYPASS_SENSOR_ADD` with a delay), change the delay, remove;
+   - parse the data packets (sizes from `sensor_list.h`: accelerometer 6 bytes, gyroscope 12, light 18,
+     proximity 3...);
+   - map them to OpenHarmony sensor types and units.
+5. **GPS later:** `gpsd` is a separate closed daemon (Broadcom GLL); HarmonyOS's GNSS HDI would have to talk to it.
+
+## Bring-up on the phone (2026-12-10)
+
+What was found and fixed:
+
+- **Power.** The board is revision 10 (`androidboot.revision=10`). On revisions 7 and 10 the hub runs from the
+  second PMIC's **LDO38** (`vdd_mcu_1p8`, S2MPS17 register 0x63); revisions 8 and 9 switch gpa4-6 instead.
+  - LDO38 was added to our `s2mps17-regulator` driver and the DT (`vdd-mcu-supply` on the hub node).
+  - `mcu_power` switches LDO38 and holds gpa4-6 high, as the vendor DT does.
+  - The hub's pin settings (pulls, functions) were copied from the vendor DT.
+  - Without LDO38 the chip never answers `mcu-req`.
+- **`lhd` on HarmonyOS.**
+  - It runs from a bionic tree: `linker64 lhd lhd.conf` with `LD_LIBRARY_PATH` pointing at the tree's `lib64`.
+  - Android's `libhardware_legacy.so` waits forever for the binder suspend service (an Android property that
+    HarmonyOS never sets). A 20-line stand-in that writes `/sys/power/wake_lock` replaces it.
+  - `lhd.conf`: the power paths point at the SPI device's `mcu_power` / `gps_pwr_en`, `Log=stdout` for debugging,
+    and `NvStorageDir` must be writable (it holds `.lhd.lock`).
+- **RX sampling.** The chip changes MISO on the edge the Exynos samples on, so every received byte was one bit late
+  (the "status 0x80" errors).
+  - Fix: a 180° feedback delay (`FB_CLK_SEL` = 2; `fb_delay=2` module parameter for now).
+  - It belongs in the DT as `controller-data { samsung,spi-feedback-delay = <2>; }`.
+- **Logging.** hilog rate-limits kernel messages; the driver's error prints are rate-limited so traces survive.
+
+Open problem: the chip answers each of `lhd`'s download packets with an LH frame (`B0 00 <seq> ... B0 01`), but
+the frame holds repeated bytes and fails its CRC. The kernel parser drops it and `lhd` reports `FD:Timeout Sync`.
+- Clock speed and SPI mode do not change this, and the chip's own length field counts the repeated bytes.
+- Next suspect: the transfer sequence. Samsung's `spi-s3c64xx` loads the FIFO, then asserts CS and starts the
+  clock; mainline asserts the GPIO chip select first.
+
+Bring-up knobs (`/sys/module/bcm4774/parameters`, opened to the shell by `d2l_modules.sh`):
+- `spi_hz`, `spi_mode`, `fb_delay`: bus settings, applied on the next transfer;
+- `spi_trace=N`: log the next N transfers;
+- `status_mask`: which SSI status bits count as errors.
+
+Writing `SSI:DEBUG=1` to `/dev/bbd_control` dumps every transfer in full.
+
+## First test on the phone
+
+1. Flash a boot image with the new DTB, load `bcm4774.ko` and check the probe log ("BCM4774 location/sensor hub").
+2. Push the bionic tree, `lhd`, an `lhd.conf` with the new power paths, and `bcm4774_patch.txt`.
+3. Run `lhd`. Look for `[SSPBBD]` SPI traffic and "LH Patch download Progress ... 100%" in the kernel log, then for
+   `ESW:READY` (`mcu_ready` = 1).
+4. Write an "add sensor" command (accelerometer, `MSG2SSP_INST_BYPASS_SENSOR_ADD`) to `/dev/bbd_shmd` and read
+   packets back.

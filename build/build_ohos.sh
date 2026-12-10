@@ -1,6 +1,6 @@
 #!/bin/bash
 # HarmonyOS userspace components, built with ohos-clang against the sysroot:
-#   display composer + buffer VDI, audio VDI (tinyalsa), user_auth CA stub, software HUKS.
+#   display composer + buffer VDI, audio VDI (tinyalsa), sensor VDI, user_auth CA stub, software HUKS.
 # Needs: make_sysroot.sh and fetch_oh_sources.sh done first; clang/lld 15+, llvm-strip.
 set -e
 . "$(dirname "$0")/env.sh"
@@ -52,6 +52,16 @@ ohos-clang -O2 -fPIC -shared -fvisibility=hidden -o "$B/libbt_vendor.z.so" "$S/b
   -Wl,-soname,libbt_vendor.z.so -ldl -lpthread -lc
 llvm-strip "$B/libbt_vendor.z.so"; cp "$B/libbt_vendor.z.so" "$P/35-bluetooth/files/lib64/"
 
+# ---- sensor VDI: SSP to the BCM4774 sensor hub over /dev/bbd_shmd (needs lhd, patch 32-sensorhub)
+SEN_INC="-I$S/sensors/vdi -I$O/hdf_core/interfaces/inner_api/host/uhdf -I$O/hdf_core/interfaces/inner_api/hdi \
+ -I$O/hdf_core/interfaces/inner_api/hdi/base -I$O/hdf_core/interfaces/inner_api/utils -I$O/hdf_core/interfaces/inner_api/core \
+ -I$O/hdf_core/interfaces/inner_api/osal/shared -I$O/hdf_core/interfaces/inner_api/osal/uhdf \
+ -I$O/communication_ipc/interfaces/innerkits/ipc_core/include -I$O/commonlibrary_c_utils/base/include"
+$CXX -fvisibility=hidden $SEN_INC -shared -o "$B/libhdi_sensor_impl.z.so" "$S/sensors/d2l_sensors_vdi.cpp" \
+  -Wl,-soname,libhdi_sensor_impl.z.so -lutils.z -lc++ -lc
+llvm-strip "$B/libhdi_sensor_impl.z.so"; mkdir -p "$P/32-sensorhub/files/lib64"
+cp "$B/libhdi_sensor_impl.z.so" "$P/32-sensorhub/files/lib64/"
+
 # ---- user_auth CA stub
 $CXX -shared -o "$B/libuserauth_daemon.z.so" "$S/userauth/userauth_daemon_stub.cpp" -Wl,-soname,libuserauth_daemon.z.so -lc++ -lc
 llvm-strip "$B/libuserauth_daemon.z.so"; cp "$B/libuserauth_daemon.z.so" "$P/20-userauth-no-tee/files/lib64/"
@@ -70,7 +80,7 @@ fi
 #      refused to load it and the device stayed on the boot logo.
 bad=0
 # only what this script builds (prebuilt libraries such as patch 46's resolve against system libraries not in the sysroot)
-for f in $(find "$P/10-display-drm" "$P/31-audio" "$P/35-bluetooth" "$P/20-userauth-no-tee" "$P/21-huks-software" -name '*.so'); do
+for f in $(find "$P/10-display-drm" "$P/31-audio" "$P/32-sensorhub/files/lib64" "$P/35-bluetooth" "$P/20-userauth-no-tee" "$P/21-huks-software" -name '*.so'); do
   out=$("$REPO/build/check_syms.sh" "$f" "$(dirname "$f")")
   case "$out" in *" 0 missing;"*) ;; *) echo "$out"; bad=1;; esac
 done

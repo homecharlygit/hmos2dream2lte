@@ -2,7 +2,8 @@
 
 State 2026-12-10: the chip boots. `lhd` runs on the phone, downloads and verifies the patch (CohoSwordtail 307713)
 and the hub reports `ESW:READY` (`mcu_ready` = 1). `src/sensorhub/tools/ssp_test` reads the accelerometer and the
-light sensor over SSP. Nothing reaches HarmonyOS yet.
+light sensor over SSP. Patch `32-sensorhub` installs and starts `lhd` and a sensor VDI (accelerometer, gravity,
+light, proximity); each piece works on the phone, the whole has not been in a flashed ROM yet.
 
 ## The hardware
 
@@ -116,8 +117,28 @@ Protocol:
 - Hub frames are `options` u16, `length` u16, then data.
 - "Add sensor" (0xA1) takes `type`, period in ms (u32), batch latency (u32) and flags.
 
-Next: a HarmonyOS sensor VDI on top of this (replacing Huawei's `libhdi_sensor_impl`), and starting `lhd` from
-init.
+## In the ROM (patch 32-sensorhub)
+
+- **`lhd`** runs from `/vendor/lhd`: `bin/lhd` (from the stock VENDOR dump), `bin/linker64` and 10 bionic libraries
+  from an Android 16 system image (`src/sensorhub/tools/make_lhd_runtime.sh`, into `backup/`, never published), and
+  the stand-in `libhardware_legacy.so` (built by the hook).
+  - `/vendor/bin/d2l_lhd.sh` (init service `d2l_lhd`, root) waits for `/dev/ttyBCM`, writes
+    `/data/vendor/lhd/lhd.conf` with the SPI device's power switches, removes the stale `.lhd.lock`, and runs
+    `lhd` with its log in `/data/vendor/lhd/lhd.log`. init restarts it if it exits.
+  - The RAM patch is installed as `/vendor/firmware/bcm4774_patch.txt`.
+- **`libhdi_sensor_impl.z.so`** (`src/sensors/d2l_sensors_vdi.cpp`) replaces Huawei's VDI in the sensor host:
+  - sensors: accelerometer (1), ambient light (5), proximity (12), gravity (257, low-pass filtered accelerometer,
+    for auto-rotation);
+  - one worker thread owns `/dev/bbd_shmd`: it waits for `mcu_ready`, gives the hub 3 s, checks WHOAMI, sends the
+    sensor formation, then adds/removes hub sensors as HarmonyOS enables them. If `mcu_ready` drops (lhd reset the
+    hub) it sets everything up again.
+  - Units: accelerometer m/s² (raw / 4096 g), light in lux and colour temperature, proximity 0 (near) or 5 cm.
+- **Permissions** (`d2l_modules.sh`): `/dev/bbd_shmd` root:sensor_host 0660, the other nodes 0600 root. The bring-up
+  knobs are no longer opened to the shell; `ssp_test` from `hdc shell` needs them opened again.
+- **Tests:** `src/sensors/tools/vdi_test.cpp` loads a VDI like the sensor host and prints its events.
+
+Not yet: gyroscope and magnetometer (their scales are unknown), pressure, the step counter and the other virtual
+sensors; hub timestamps (the AP's time is used); GPS (`gpsd`).
 
 Bring-up knobs (`/sys/module/bcm4774/parameters`, opened to the shell by `d2l_modules.sh`):
 - `spi_hz`, `spi_mode`, `fb_delay`: bus settings, applied on the next transfer;

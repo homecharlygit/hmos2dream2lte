@@ -47,6 +47,16 @@ scripts/flash.sh backup        # boot_stock.img (+ EFS, PERSISTENT, VENDOR_stock
 `backup/VENDOR_stock.img` is where patch `30-modules-firmware` takes the WiFi, Bluetooth, audio and video decoder
 firmware from.
 
+Sensors (patch `32-sensorhub`) also need Broadcom's `lhd` (taken from `backup/VENDOR_stock.img`), an Android bionic
+runtime for it, and the hub's RAM patch. The runtime comes from any Android 16 arm64 system image (ext4):
+
+```
+src/sensorhub/tools/make_lhd_runtime.sh <system.img>   # -> backup/lhd-runtime.tgz
+```
+
+The RAM patch is converted from Samsung's S8 kernel source (`ref/s8-kernel`, see docs/SENSORS_PLAN.md) or taken
+from a ready file named by device.json `bcm4774_patch`. None of these files may be published.
+
 Without a phone backup, take both from the
 [dream2lte-bases-1 release](https://github.com/homecharlygit/hmos2dream2lte/releases/tag/dream2lte-bases-1) (S8+ only).
 They are the images this project was built with: a boot image based on ivanmeler's LineageOS 20, with the kernel

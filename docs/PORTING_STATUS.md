@@ -46,6 +46,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 51-trim-huawei-apps | ✅ | 4 GB RAM: Huawei cloud, AI, health, wallet, music, games... removed |
 | 30-modules-firmware | ✅ | modules + Samsung firmware from the phone's VENDOR dump, WiFi MAC from EFS |
 | 31-audio | ✅ | tinyalsa HAL for the dream2lte card: loudspeaker / headphones, 48 kHz, 2 periods of 1920 frames, no capture |
+| 32-sensorhub | 🆕 | BCM4774 sensor hub: lhd from /vendor/lhd (bionic runtime), SSP sensor VDI with accelerometer, gravity, light, proximity. Each piece works on the phone (lhd tree + start script, VDI through `src/sensors/tools/vdi_test`); not yet in a flashed ROM |
 | 35-bluetooth | ✅ | hci0 through an HCI user channel, bridged to H4; address from EFS |
 | 12-no-cutout | ✅ | removes the Pura 70 camera hole from display_manager_config.xml: status bar and capsule laid out for the S8+ |
 | 38-hdc | ✅ | configfs gadget on the DWC3 (10c00000.usb) for hdcd, Developer Mode set at boot (HarmonyOS's own switch reboots into the updater, which is TWRP here). PC side: the OpenHarmony SDK's `toolchains/hdc` plus `tools/51-hdc.rules` |

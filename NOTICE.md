@@ -19,6 +19,7 @@
 | `src/mesa` (incl. `0003-pan-bi-fix-derivatives-on-Mali-G71.patch` from dream2lte-mainline), `patches/11-gpu-mesa/files` | Mesa 3D | MIT |
 | `src/sensors/compat`, `src/sensors/sweet_fastrpc.c`, `patches/34-sensors-pd/files` | linux-msm hexagonrpc + shim for the downstream adsprpc driver | GPL-3.0 |
 | `src/sensors/sweet_sensors_vdi.cpp`, `patches/39-sensors-hal/files` | this project | Apache-2.0 |
+| `src/sensors/d2l_sensors_vdi.cpp`, `src/sensors/tools`, `patches/32-sensorhub/files` | this project | Apache-2.0 |
 | `src/sensors/vdi` | OpenHarmony drivers_peripheral sensors VDI headers | Apache-2.0 |
 | `src/bluetooth`, `patches/35-bluetooth/files` | this project (WCN3990 sequence as in Linux btqca/hci_qca) | Apache-2.0 |
 | `patches/50-remove-setup-wizard/files`, `patches/60-debug-tools/files` | sqlite | public domain |

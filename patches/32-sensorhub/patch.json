@@ -1,0 +1,45 @@
+{
+  "name": "Sensors: accelerometer, gravity (auto-rotate), ambient light, proximity (BCM4774 sensor hub)",
+  "default": true,
+  "requires": ["30-modules-firmware"],
+  "description": "The S8's sensors are behind the Broadcom BCM4774 sensor hub on SPI. bcm4774.ko (src/sensorhub, loaded by patch 30) is the SPI transport; Broadcom's closed lhd powers the hub, downloads its RAM patch (/vendor/firmware/bcm4774_patch.txt) and carries the sensor commands. lhd is an Android program: it runs from /vendor/lhd with its own bionic linker and libraries (taken at build time from an Android 16 system image, see hook.py) and a stand-in libhardware_legacy, started by /vendor/bin/d2l_lhd.sh as the service d2l_lhd. libhdi_sensor_impl.z.so (src/sensors/d2l_sensors_vdi.cpp, built by build/build_ohos.sh) replaces Huawei's sensor VDI: it speaks Samsung's SSP protocol to the hub over /dev/bbd_shmd and reports the accelerometer, gravity (filtered from the accelerometer, used for auto-rotation), ambient light and proximity. It sets the hub up again after lhd resets it. Sensors appear a few seconds after boot, when the hub is ready.",
+  "vendor_files": [
+    {
+      "src": "files/bin/d2l_lhd.sh",
+      "dst": "bin/d2l_lhd.sh",
+      "mode": "0755"
+    },
+    {
+      "src": "files/lib64/libhdi_sensor_impl.z.so",
+      "dst": "lib64/libhdi_sensor_impl.z.so",
+      "mode": "0644"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "mkdir /data/vendor/lhd 0700 root root",
+          "start d2l_lhd"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "d2l_lhd",
+        "path": [
+          "/system/bin/sh",
+          "/vendor/bin/d2l_lhd.sh"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "start-mode": "condition"
+      }
+    ]
+  },
+  "hook": "hook.py"
+}

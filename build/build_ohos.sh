@@ -56,11 +56,14 @@ llvm-strip "$B/libbt_vendor.z.so"; cp "$B/libbt_vendor.z.so" "$P/35-bluetooth/fi
 SEN_INC="-I$S/sensors/vdi -I$O/hdf_core/interfaces/inner_api/host/uhdf -I$O/hdf_core/interfaces/inner_api/hdi \
  -I$O/hdf_core/interfaces/inner_api/hdi/base -I$O/hdf_core/interfaces/inner_api/utils -I$O/hdf_core/interfaces/inner_api/core \
  -I$O/hdf_core/interfaces/inner_api/osal/shared -I$O/hdf_core/interfaces/inner_api/osal/uhdf \
- -I$O/communication_ipc/interfaces/innerkits/ipc_core/include -I$O/commonlibrary_c_utils/base/include"
+ -I$O/hdf_core/interfaces/inner_api/ipc -I$O/communication_ipc/interfaces/innerkits/ipc_core/include -I$O/commonlibrary_c_utils/base/include"
 $CXX -fvisibility=hidden $SEN_INC -shared -o "$B/libhdi_sensor_impl.z.so" "$S/sensors/d2l_sensors_vdi.cpp" \
   -Wl,-soname,libhdi_sensor_impl.z.so -lutils.z -lc++ -lc
-llvm-strip "$B/libhdi_sensor_impl.z.so"; mkdir -p "$P/32-sensorhub/files/lib64"
-cp "$B/libhdi_sensor_impl.z.so" "$P/32-sensorhub/files/lib64/"
+# motion VDI: screen rotation from that accelerometer (HarmonyOS rotates on the "rotation" motion, not on gravity)
+$CXX -fvisibility=hidden -I"$S/sensors/motion_vdi" $SEN_INC -shared -o "$B/libhdi_motion_impl.z.so" \
+  "$S/sensors/d2l_motion_vdi.cpp" -Wl,-soname,libhdi_motion_impl.z.so -lutils.z -lc++ -lc
+llvm-strip "$B/libhdi_sensor_impl.z.so" "$B/libhdi_motion_impl.z.so"; mkdir -p "$P/32-sensorhub/files/lib64"
+cp "$B/libhdi_sensor_impl.z.so" "$B/libhdi_motion_impl.z.so" "$P/32-sensorhub/files/lib64/"
 
 # ---- user_auth CA stub
 $CXX -shared -o "$B/libuserauth_daemon.z.so" "$S/userauth/userauth_daemon_stub.cpp" -Wl,-soname,libuserauth_daemon.z.so -lc++ -lc

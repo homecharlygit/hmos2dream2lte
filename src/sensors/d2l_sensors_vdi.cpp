@@ -15,6 +15,9 @@
  * The HarmonyOS sensor host (libsensor_interface_service_2.1.z.so) loads this file as
  * /vendor/lib64/libhdi_sensor_impl.z.so (VDI, OpenHarmony 5.1 ABI, same interface as src/sensors/vdi).
  *
+ * d2l_sensors_accel_listen() lets the motion VDI (d2l_motion_vdi.cpp, same sensor_host process) receive the
+ * accelerometer for screen rotation; the hub accelerometer then stays on while a listener is set.
+ *
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <algorithm>
@@ -144,6 +147,14 @@ const SensorDef SENSORS[] = {
 constexpr int32_t DEFAULT_PERIOD_MS = 20;
 constexpr int32_t ON_CHANGE_PERIOD_MS = 200;
 constexpr int32_t MIN_PERIOD_MS = 5;
+
+/* accelerometer listener of the motion VDI (any thread; read by the worker) */
+using AccelListener = void (*)(void *ctx, const float *xyz, int64_t ts);
+std::mutex g_listenMu;
+AccelListener g_listener = nullptr;
+void *g_listenerCtx = nullptr;
+int32_t g_listenerPeriodMs = 0;
+std::atomic<bool> g_listenDirty{false};
 
 struct Stream {
     const SensorDef *def = nullptr;
@@ -393,6 +404,9 @@ private:
         std::map<int, int32_t> want; /* hub type -> period */
         {
             std::lock_guard<std::mutex> l(mu_);
+            if (g_listenDirty.exchange(false)) {
+                dirty_ = true;
+            }
             if (!dirty_) {
                 return;
             }
@@ -405,6 +419,13 @@ private:
                 int ht = s.def->kind == VIRTUAL_GRAVITY ? HUB_ACCEL : s.def->hubType;
                 auto w = want.find(ht);
                 want[ht] = w == want.end() ? s.periodMs : std::min(w->second, s.periodMs);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> l(g_listenMu);
+            if (g_listener) {
+                auto w = want.find(HUB_ACCEL);
+                want[HUB_ACCEL] = w == want.end() ? g_listenerPeriodMs : std::min(w->second, g_listenerPeriodMs);
             }
         }
         for (auto &w : want) {
@@ -586,6 +607,12 @@ private:
             if (Enabled(1)) {
                 Send(1, 1, ts, a, 3);
             }
+            {
+                std::lock_guard<std::mutex> l(g_listenMu);
+                if (g_listener) {
+                    g_listener(g_listenerCtx, a, ts);
+                }
+            }
             if (Enabled(257)) {
                 /* low-pass filter: what is left of the acceleration when the phone is not shaken is gravity */
                 const float alpha = 0.85f;
@@ -679,6 +706,20 @@ struct WrapperSensorVdi g_sensorVdi = {
     .sensorModule = nullptr,
 };
 } // namespace
+
+/* set (fn != nullptr) or clear the accelerometer listener; periodMs: sampling period while it is set */
+extern "C" __attribute__((visibility("default"))) void d2l_sensors_accel_listen(AccelListener fn, void *ctx,
+                                                                               int32_t periodMs)
+{
+    {
+        std::lock_guard<std::mutex> l(g_listenMu);
+        g_listener = fn;
+        g_listenerCtx = ctx;
+        g_listenerPeriodMs = std::max(MIN_PERIOD_MS, periodMs);
+    }
+    g_listenDirty = true;
+    LOGI("accelerometer listener %s (%d ms)", fn ? "set" : "cleared", periodMs);
+}
 
 extern "C" __attribute__((visibility("default"))) struct HdfVdiBase *hdfVdiDesc =
     reinterpret_cast<struct HdfVdiBase *>(&g_sensorVdi);

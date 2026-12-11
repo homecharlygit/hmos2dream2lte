@@ -1,8 +1,10 @@
 {
-  "name": "Sensors: accelerometer, gravity (auto-rotate), ambient light, proximity (BCM4774 sensor hub)",
+  "name": "Sensors: accelerometer, gravity, ambient light, proximity, screen rotation (BCM4774 sensor hub)",
   "default": true,
-  "requires": ["30-modules-firmware"],
-  "description": "The S8's sensors are behind the Broadcom BCM4774 sensor hub on SPI. bcm4774.ko (src/sensorhub, loaded by patch 30) is the SPI transport; Broadcom's closed lhd powers the hub, downloads its RAM patch (/vendor/firmware/bcm4774_patch.txt) and carries the sensor commands. lhd is an Android program: it runs from /vendor/lhd with its own bionic linker and libraries (taken at build time from an Android 16 system image, see hook.py) and a stand-in libhardware_legacy, started by /vendor/bin/d2l_lhd.sh as the service d2l_lhd. libhdi_sensor_impl.z.so (src/sensors/d2l_sensors_vdi.cpp, built by build/build_ohos.sh) replaces Huawei's sensor VDI: it speaks Samsung's SSP protocol to the hub over /dev/bbd_shmd and reports the accelerometer, gravity (filtered from the accelerometer, used for auto-rotation), ambient light and proximity. It sets the hub up again after lhd resets it. Sensors appear a few seconds after boot, when the hub is ready.",
+  "requires": [
+    "30-modules-firmware"
+  ],
+  "description": "The S8's sensors are behind the Broadcom BCM4774 sensor hub on SPI. bcm4774.ko (src/sensorhub, loaded by patch 30) is the SPI transport; Broadcom's closed lhd powers the hub, downloads its RAM patch (/vendor/firmware/bcm4774_patch.txt) and carries the sensor commands. lhd is an Android program: it runs from /vendor/lhd with its own bionic linker and libraries (taken at build time from an Android 16 system image, see hook.py) and a stand-in libhardware_legacy, started by /vendor/bin/d2l_lhd.sh as the service d2l_lhd. libhdi_sensor_impl.z.so (src/sensors/d2l_sensors_vdi.cpp, built by build/build_ohos.sh) replaces Huawei's sensor VDI: it speaks Samsung's SSP protocol to the hub over /dev/bbd_shmd and reports the accelerometer, gravity (filtered from the accelerometer, used for auto-rotation), ambient light and proximity. It sets the hub up again after lhd resets it. HarmonyOS rotates the screen on the \"rotation\" motion of the msdp motion service, not on the gravity sensor: libhdi_motion_impl.z.so (src/sensors/d2l_motion_vdi.cpp) replaces Huawei's motion VDI (Huawei sensor hub) and computes it from the accelerometer, which it takes from the sensor VDI in the same sensor_host process. Sensors appear a few seconds after boot, when the hub is ready.",
   "vendor_files": [
     {
       "src": "files/bin/d2l_lhd.sh",
@@ -12,6 +14,11 @@
     {
       "src": "files/lib64/libhdi_sensor_impl.z.so",
       "dst": "lib64/libhdi_sensor_impl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libhdi_motion_impl.z.so",
+      "dst": "lib64/libhdi_motion_impl.z.so",
       "mode": "0644"
     }
   ],

@@ -2,8 +2,9 @@
 
 State 2026-12-10: the chip boots. `lhd` runs on the phone, downloads and verifies the patch (CohoSwordtail 307713)
 and the hub reports `ESW:READY` (`mcu_ready` = 1). `src/sensorhub/tools/ssp_test` reads the accelerometer and the
-light sensor over SSP. Patch `32-sensorhub` installs and starts `lhd` and a sensor VDI (accelerometer, gravity,
-light, proximity); each piece works on the phone, the whole has not been in a flashed ROM yet.
+light sensor over SSP. Patch `32-sensorhub` installs and starts `lhd`, a sensor VDI (accelerometer, gravity,
+light, proximity) and a motion VDI for screen rotation. On the phone (installed in place on HMOS_VENDOR) auto-rotate
+and auto-brightness work; proximity is not tested yet.
 
 ## The hardware
 
@@ -133,6 +134,12 @@ Protocol:
     sensor formation, then adds/removes hub sensors as HarmonyOS enables them. If `mcu_ready` drops (lhd reset the
     hub) it sets everything up again.
   - Units: accelerometer m/s² (raw / 4096 g), light in lux and colour temperature, proximity 0 (near) or 5 cm.
+- **Screen rotation** does not use the gravity sensor: HarmonyOS's display manager subscribes to the "rotation"
+  motion (`HDF_MOTION_TYPE_ROTATION` = 4) of the msdp motion service, whose HDI loads `libhdi_motion_impl.z.so`
+  (Huawei's reads `/dev/motionhub`). `src/sensors/d2l_motion_vdi.cpp` replaces it. It runs in `sensor_host` next
+  to the sensor VDI and gets the accelerometer through `d2l_sensors_accel_listen()` (60 ms while rotation is on).
+  It reports 0 (portrait), 1 (top edge to the left), 2 (upside down) or 3 (top edge to the right) after 0.4 s in
+  the new position, within 30° of the axis, and keeps the current rotation while the phone lies flat.
 - **Permissions** (`d2l_modules.sh`): `/dev/bbd_shmd` root:sensor_host 0660, the other nodes 0600 root. The bring-up
   knobs are no longer opened to the shell; `ssp_test` from `hdc shell` needs them opened again.
 - **Tests:** `src/sensors/tools/vdi_test.cpp` loads a VDI like the sensor host and prints its events.

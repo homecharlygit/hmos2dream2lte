@@ -38,7 +38,8 @@ docs/BUILD_AND_FLASH.md, "Galaxy S8".
 | hdc (USB debugging) | ✅ `hdc shell`, `hdc file`, `uinput` from a PC; Developer Mode is on at every boot |
 | Always-on display | ✅ HarmonyOS's own AOD screen and clock style; the clock updates every minute (`aod_emu` stands in for Huawei's sensorhub `/dev/aod`, the composer redraws the digits). The burn-in shift is not applied yet |
 | Microphones, earpiece, calls, SMS | ❌ Not supported by the mainline kernel yet |
-| Cameras, sensors, fingerprint, NFC, GPS | ❌ No |
+| Sensors (BCM4774 sensor hub) | ✅ Auto-rotate and auto-brightness work: accelerometer, gravity, ambient light. Proximity is reported but not tested yet; gyroscope, compass and barometer not yet. The hub runs Broadcom's `lhd` from the stock vendor |
+| Cameras, fingerprint, NFC, GPS | ❌ No (GPS uses the same chip as the sensors, through Broadcom's closed `gpsd`: possible later) |
 | Hardware video decoding (MFC) | ✅ H.264 and HEVC on the Exynos MFC (1080p: 154 / 189 fps); other formats and encoding use the software codecs |
 | Wallpaper picker | 🔧 The depth effect that crashed it is off, still to be confirmed |
 

@@ -63,6 +63,31 @@ void ReleaseEntry(int drmFd, const FbCacheEntry &e)
     drmIoctl(drmFd, DRM_IOCTL_GEM_CLOSE, &gemClose);
 }
 
+/* add a framebuffer to the cache, dropping the least recently used idle one when it is full; false if all are busy */
+bool CacheInsert(int drmFd, const FbCacheEntry &entry)
+{
+    if (g_fbCache.size() >= FB_CACHE_MAX) {
+        size_t victim = g_fbCache.size();
+        for (size_t i = 0; i < g_fbCache.size(); i++) {
+            if (g_fbCache[i].refs == 0 && (victim == g_fbCache.size() ||
+                g_fbCache[i].lastUse < g_fbCache[victim].lastUse)) {
+                victim = i;
+            }
+        }
+        if (victim == g_fbCache.size()) {
+            return false; /* everything busy: this one stays uncached */
+        }
+        if (g_fbCache[victim].gem != entry.gem) {
+            ReleaseEntry(drmFd, g_fbCache[victim]);
+        } else {
+            drmModeRmFB(drmFd, g_fbCache[victim].fb);
+        }
+        g_fbCache.erase(g_fbCache.begin() + victim);
+    }
+    g_fbCache.push_back(entry);
+    return true;
+}
+
 /*
  * dream2lte: fallback for buffers the DECON cannot scan out. The allocator puts full-screen composer buffers in the
  * 256 MB CMA pool (the DECON has no IOMMU), but render_service allocates every full-screen window with the same usage,
@@ -237,28 +262,61 @@ void DrmGemBuffer::Init(int drmFd, HdiLayerBuffer &hdl)
     if (ino == 0) {
         return;
     }
-    if (g_fbCache.size() >= FB_CACHE_MAX) {
-        /* drop the least recently used framebuffer nobody holds */
-        size_t victim = g_fbCache.size();
-        for (size_t i = 0; i < g_fbCache.size(); i++) {
-            if (g_fbCache[i].refs == 0 && (victim == g_fbCache.size() ||
-                g_fbCache[i].lastUse < g_fbCache[victim].lastUse)) {
-                victim = i;
-            }
-        }
-        if (victim == g_fbCache.size()) {
-            return; /* everything busy: this one stays uncached */
-        }
-        if (g_fbCache[victim].gem != mGemHandle) {
-            ReleaseEntry(drmFd, g_fbCache[victim]);
-        } else {
-            drmModeRmFB(drmFd, g_fbCache[victim].fb);
-        }
-        g_fbCache.erase(g_fbCache.begin() + victim);
-    }
-    g_fbCache.push_back(FbCacheEntry { ino, (uint32_t)hdl.GetWight(), (uint32_t)hdl.GetHeight(),
+    mCached = CacheInsert(drmFd, FbCacheEntry { ino, (uint32_t)hdl.GetWight(), (uint32_t)hdl.GetHeight(),
         (uint32_t)hdl.GetStride(), mDrmFormat, mGemHandle, mFdId, 1, ++g_fbUse });
-    mCached = true;
+}
+
+/*
+ * dream2lte: can this buffer be scanned out as it is (physically contiguous, so AddFB2 takes it)? Asked before each
+ * frame for render_service's display buffer (direct scanout, hdi_drm_composition.cpp). The answer is kept per
+ * dma-buf: a good one stays in the framebuffer cache, ready for DrmGemBuffer, a refused one in a short list.
+ */
+bool HmosScanoutOk(int drmFd, HdiLayerBuffer &hdl)
+{
+    static std::vector<uint64_t> refused;
+    struct stat st;
+    if (drmFd < 0 || fstat(hdl.GetFb(), &st) != 0) {
+        return false;
+    }
+    uint64_t ino = (uint64_t)st.st_ino;
+    uint32_t fmt = DrmDevice::ConvertToDrmFormat(static_cast<PixelFormat>(hdl.GetFormat()));
+    uint32_t w = (uint32_t)hdl.GetWight(), h = (uint32_t)hdl.GetHeight(), stride = (uint32_t)hdl.GetStride();
+    std::lock_guard<std::mutex> lock(g_fbCacheLock);
+    for (auto &e : g_fbCache) {
+        if (e.ino == ino && e.w == w && e.h == h && e.stride == stride && e.fmt == fmt) {
+            return true;
+        }
+    }
+    for (auto r : refused) {
+        if (r == ino) {
+            return false;
+        }
+    }
+    uint32_t gem = 0, fb = 0;
+    if (drmPrimeFDToHandle(drmFd, hdl.GetFb(), &gem) != 0) {
+        return false;
+    }
+    uint32_t handles[4] = { gem }, pitches[4] = { stride }, offsets[4] = { 0 };
+    if (drmModeAddFB2(drmFd, w, h, fmt, handles, pitches, offsets, &fb, 0) != 0) {
+        bool shared = false; /* the same GEM handle may belong to a cached framebuffer */
+        for (auto &e : g_fbCache) {
+            shared = shared || e.gem == gem;
+        }
+        if (!shared) {
+            struct drm_gem_close gemClose = { 0 };
+            gemClose.handle = gem;
+            drmIoctl(drmFd, DRM_IOCTL_GEM_CLOSE, &gemClose);
+        }
+        if (refused.size() >= 16) {
+            refused.erase(refused.begin());
+        }
+        refused.push_back(ino);
+        return false;
+    }
+    if (!CacheInsert(drmFd, FbCacheEntry { ino, w, h, stride, fmt, gem, fb, 0, ++g_fbUse })) {
+        drmModeRmFB(drmFd, fb); /* cache full of busy entries: DrmGemBuffer will import it again */
+    }
+    return true;
 }
 
 DrmGemBuffer::~DrmGemBuffer()

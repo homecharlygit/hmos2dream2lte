@@ -52,6 +52,87 @@ HdiDrmComposition::HdiDrmComposition(const std::shared_ptr<DrmConnector> &connec
 
 std::atomic<bool> g_hmosDisplayOff{false};
 
+/*
+ * dream2lte: direct scanout. With uni-render, render_service draws the whole screen into one full-screen buffer and
+ * hands it over as a single DEVICE layer. Turning it into CLIENT (what this composer did for every layer) made
+ * render_service draw that buffer once more into the client target on the GPU each frame; that job queued behind
+ * the next frame's rendering, so each flip came late and animations ran at ~30 fps (the commit waited ~24 ms for
+ * the previous flip). A layer that covers the panel 1:1, unrotated and opaque, is scanned out as it is. If its
+ * buffer is not physically contiguous (DrmGemBuffer had to copy it), direct scanout is switched off for good.
+ */
+std::atomic<bool> g_hmosDirectOff{false};
+constexpr int32_t DIRECT_W = 1440;
+constexpr int32_t DIRECT_H = 2960;
+
+void DeconTrace(const char *fmt, ...) __attribute__((format(printf, 1, 2))); /* hdi_trace.cpp: kernel log */
+
+static void HmosDirectReject(const char *why, int a, int b)
+{
+    static int n;
+    if (n < 6) {
+        n++;
+        DeconTrace("direct scanout not used: %s (%d, %d)", why, a, b);
+    }
+}
+
+bool HmosDirectLayer(const std::vector<HdiLayer *> &layers, HdiLayer **out)
+{
+    if (g_hmosDirectOff.load()) {
+        return false;
+    }
+    if (layers.size() != 1 || layers[0] == nullptr) {
+        HmosDirectReject("layer count", static_cast<int>(layers.size()), 0);
+        return false;
+    }
+    HdiLayer *l = layers[0];
+    HdiLayerBuffer *b = l->GetCurrentBuffer();
+    /* render_service asks for CLIENT on its display layer and follows the type chosen here */
+    CompositionType ct = l->GetCompositionType();
+    if ((ct != COMPOSITION_DEVICE && ct != COMPOSITION_CLIENT) || b == nullptr) {
+        HmosDirectReject("type / no buffer", ct, b != nullptr);
+        return false;
+    }
+    int32_t fmt = b->GetFormat();
+    if (fmt != PIXEL_FMT_RGBA_8888 && fmt != PIXEL_FMT_RGBX_8888 && fmt != PIXEL_FMT_BGRA_8888 &&
+        fmt != PIXEL_FMT_BGRX_8888) {
+        HmosDirectReject("format", fmt, 0);
+        return false;
+    }
+    int32_t w = b->GetWight();
+    int32_t h = b->GetHeight();
+    const IRect &d = l->GetLayerDisplayRect();
+    const IRect &c = l->GetLayerCrop();
+    bool fullCrop = (c.w == 0 && c.h == 0) || (c.x == 0 && c.y == 0 && c.w == w && c.h == h);
+    if (w != DIRECT_W || h != DIRECT_H) {
+        HmosDirectReject("buffer size", w, h);
+        return false;
+    }
+    if (d.x != 0 || d.y != 0 || d.w != w || d.h != h) {
+        HmosDirectReject("display rect", d.w, d.h);
+        return false;
+    }
+    if (!fullCrop) {
+        HmosDirectReject("crop", c.w, c.h);
+        return false;
+    }
+    TransformType t = l->GetTransFormType();
+    if (t != ROTATE_NONE && t < ROTATE_BUTT) { /* render_service leaves it "uninitialized" (12) */
+        HmosDirectReject("transform", t, 0);
+        return false;
+    }
+    const LayerAlpha &a = l->GetAlpha();
+    if (a.enGlobalAlpha && a.gAlpha != 0xff) {
+        HmosDirectReject("alpha", a.gAlpha, 0);
+        return false;
+    }
+    if (!HmosScanoutOk(DrmDevice::GetDrmFd(), *b)) {
+        HmosDirectReject("buffer not contiguous", w, h);
+        return false;
+    }
+    *out = l;
+    return true;
+}
+
 /* zpos only where the plane has a writable one (GetPropZposId() == 0 otherwise) */
 static int HmosAddZpos(drmModeAtomicReqPtr req, uint32_t planeId, uint32_t propId, uint64_t value)
 {
@@ -365,7 +446,15 @@ int32_t HdiDrmComposition::SetLayers(std::vector<HdiLayer *> &layers, HdiLayer &
     DISPLAY_LOGD();
     std::lock_guard<std::mutex> lock(mApplyMutex);
     mCompLayers.clear();
-    mCompLayers.push_back(&clientLayer);
+    mClient = &clientLayer;
+    HdiLayer *direct = nullptr;
+    mDirect = HmosDirectLayer(layers, &direct);
+    mCompLayers.push_back(mDirect ? direct : &clientLayer);
+    static bool logged;
+    if (mDirect && !logged) {
+        logged = true;
+        DeconTrace("direct scanout of render_service's buffer");
+    }
     return DISPLAY_SUCCESS;
 }
 
@@ -473,6 +562,10 @@ int32_t HdiDrmComposition::ApplyPlane(HdiDrmLayer &layer,
     DrmGemBuffer *gemBuffer = layer.GetGemBuffer();
     DISPLAY_CHK_RETURN((gemBuffer == nullptr), DISPLAY_FAILURE, DISPLAY_LOGE("current gemBuffer is nullptr"));
     DISPLAY_CHK_RETURN((!gemBuffer->IsValid()), DISPLAY_FAILURE, DISPLAY_LOGE("the DrmGemBuffer is invalid"));
+    if (mDirect && gemBuffer->IsFallback() && !g_hmosDirectOff.exchange(true)) {
+        /* this frame still goes out through the copy; the next ones are client-composed again */
+        DeconTrace("direct scanout off: render_service's buffer is not contiguous");
+    }
     uint32_t fbId = g_overrideFb ? g_overrideFb : gemBuffer->GetFbId();
     mLastPlaneFb = drmPlane.GetId();
     ret = drmModeAtomicAddProperty(pset, drmPlane.GetId(), drmPlane.GetPropFbId(), fbId);
@@ -1059,6 +1152,9 @@ int32_t HdiDrmComposition::ApplyLocked(bool modeSet)
     int outFence = static_cast<int>(crtcOutFence);
     for (auto layer : mCompLayers) {
         layer->SetReleaseFence(outFence >= 0 ? dup(outFence) : -1);
+    }
+    if (mDirect && mClient != nullptr) { /* HdiDisplay::Commit() reports it as the present fence */
+        mClient->SetReleaseFence(outFence >= 0 ? dup(outFence) : -1);
     }
     if (outFence >= 0) {
         close(outFence);

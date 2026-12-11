@@ -65,6 +65,10 @@ $CXX -fvisibility=hidden -I"$S/sensors/motion_vdi" $SEN_INC -shared -o "$B/libhd
 llvm-strip "$B/libhdi_sensor_impl.z.so" "$B/libhdi_motion_impl.z.so"; mkdir -p "$P/32-sensorhub/files/lib64"
 cp "$B/libhdi_sensor_impl.z.so" "$B/libhdi_motion_impl.z.so" "$P/32-sensorhub/files/lib64/"
 
+# ---- touch boost daemon (patch 16-touch-boost): CPU/GPU minimum clocks while the touchscreen is in use
+$CC -o "$B/d2l_touchboost" "$S/perf/d2l_touchboost.c"; llvm-strip "$B/d2l_touchboost"
+mkdir -p "$P/16-touch-boost/files/bin"; cp "$B/d2l_touchboost" "$P/16-touch-boost/files/bin/"
+
 # ---- user_auth CA stub
 $CXX -shared -o "$B/libuserauth_daemon.z.so" "$S/userauth/userauth_daemon_stub.cpp" -Wl,-soname,libuserauth_daemon.z.so -lc++ -lc
 llvm-strip "$B/libuserauth_daemon.z.so"; cp "$B/libuserauth_daemon.z.so" "$P/20-userauth-no-tee/files/lib64/"

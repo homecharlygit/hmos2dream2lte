@@ -86,6 +86,9 @@ private:
     int64_t mLastApplyMs = 0;
     uint32_t mLastPlaneFb = 0;
     bool mKeepAliveStarted = false;
+    /* this frame scans out render_service's own buffer (HmosDirectLayer), not the client target */
+    bool mDirect = false;
+    HdiLayer *mClient = nullptr;
 };
 } // OHOS
 } // HDI

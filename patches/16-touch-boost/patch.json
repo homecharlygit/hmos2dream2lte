@@ -1,0 +1,37 @@
+{
+  "name": "Touch boost: CPU and GPU minimum clocks while the touchscreen is in use",
+  "default": true,
+  "requires": [],
+  "description": "HarmonyOS hands its touch, scroll and app-start boosts to Huawei's perfgenius service, which only knows the Kirin and fails here (PerfCmdHandle_ failed), so schedutil and the panfrost GPU governor started every swipe at their lowest clocks (the GPU stayed at 260 MHz while scrolling). Rewriting socperf's resource files for the Exynos did not help: the boosts never reach them. d2l_touchboost (src/perf/d2l_touchboost.c, built by build/build_ohos.sh) runs as root, reads the touchscreen's input events and, from the first touch until 1.5 s after the last, raises the minimum clocks: little cluster 1248 MHz, big cluster 1469 MHz, Mali-G71 546 MHz (its top step: app open/close animations are GPU-bound, and the GPU governor kept it at 260 MHz during them). It writes only when the boost starts and ends, and stays under the current maximum (thermal limits).",
+  "vendor_files": [
+    {
+      "src": "files/bin/d2l_touchboost",
+      "dst": "bin/d2l_touchboost",
+      "mode": "0755"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "start d2l_touchboost"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "d2l_touchboost",
+        "path": [
+          "/vendor/bin/d2l_touchboost"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "start-mode": "condition"
+      }
+    ]
+  }
+}

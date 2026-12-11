@@ -73,8 +73,11 @@ required option is missing.
 ```
 console=tty0 loglevel=4 panic=10 log_buf_len=4M printk.devkmsg=on pstore.compress=none
 clk_ignore_unused pd_ignore_unused hardware=samsungexynos8895 default_boot_device=soc@0/11120000.ufs
-loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware
+loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware cma=384M
 ```
+
+- `cma=384M` (the config default is 256 MB): render_service's full-screen buffers are scanned out directly
+  (composer, patch 10) and must be contiguous; free pool pages are lent to movable memory, so the cost is small.
 
 - `hardware=` sets `ohos.boot.hardware`, which init uses to pick `/vendor/etc/init.<hardware>.cfg` and
   `fstab.<hardware>`.
@@ -87,7 +90,7 @@ loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_c
 
 - **exynos-drm** (`DRM_EXYNOS8895_DECON`) provides `/dev/dri/card0`: one DECON-F CRTC driving the S6E3HA6 panel,
   1440x2960, a single primary plane (XRGB/ARGB/XBGR/ABGR8888, immutable zpos), real vblank interrupts, **no
-  IOMMU**. Scanout buffers must therefore be physically contiguous (CMA pool, 256 MB), so the allocator takes
+  IOMMU**. Scanout buffers must therefore be physically contiguous (CMA pool, 384 MB with `cma=384M`), so the allocator takes
   only the composer's framebuffer target from exynos-drm dumb buffers. Backlight is
   `/sys/class/backlight/panel` (0..2916).
 - **panfrost** drives the Mali-G71 MP20 (`/dev/dri/renderD128`) with its own MMU and reads any dma-buf.

@@ -108,9 +108,18 @@ bool HdiGfxComposition::UseCompositionClient(std::vector<HdiLayer *> &layers)
     return hasCompositionClient || (layerCount > MAX_LAYER_COUNT);
 }
 
+bool HmosDirectLayer(const std::vector<HdiLayer *> &layers, HdiLayer **out); /* hdi_drm_composition.cpp */
+
 int32_t HdiGfxComposition::SetLayers(std::vector<HdiLayer *> &layers, HdiLayer &clientLayer)
 {
     DISPLAY_LOGD("layers size %{public}zd", layers.size());
+    HdiLayer *direct = nullptr;
+    if (HmosDirectLayer(layers, &direct)) { /* scanned out as it is by HdiDrmComposition */
+        mClientLayer = &clientLayer;
+        mCompLayers.clear();
+        direct->SetDeviceSelect(COMPOSITION_DEVICE);
+        return DISPLAY_SUCCESS;
+    }
     if (mGfxFuncs == nullptr) {
         mClientLayer = &clientLayer;
         mCompLayers.clear();

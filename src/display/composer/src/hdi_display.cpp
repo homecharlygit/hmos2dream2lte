@@ -192,7 +192,13 @@ int32_t HdiDisplay::PrepareDisplayLayers(bool *needFlushFb)
         }
         mChangeLayers.push_back(layer);
     }
-    *needFlushFb = true;
+    /* render_service redraws into the client target only when a layer is client-composed: with direct scanout
+     * (hdi_drm_composition.cpp) nothing is */
+    bool client = layers.empty();
+    for (auto &layer : layers) {
+        client = client || layer->GetDeviceSelect() == COMPOSITION_CLIENT;
+    }
+    *needFlushFb = client;
     return DISPLAY_SUCCESS;
 }
 

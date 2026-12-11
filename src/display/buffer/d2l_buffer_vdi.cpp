@@ -179,7 +179,7 @@ int CallerUid()
  */
 constexpr long CMA_RESERVE_KB = 96 * 1024;
 
-long CmaFreeKb()
+long MeminfoKb(const char *key)
 {
     int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
@@ -192,8 +192,27 @@ long CmaFreeKb()
         return -1;
     }
     buf[n] = 0;
-    const char *p = strstr(buf, "CmaFree:");
-    return p != nullptr ? strtol(p + 8, nullptr, 10) : -1;
+    const char *p = strstr(buf, key);
+    return p != nullptr ? strtol(p + strlen(key), nullptr, 10) : -1;
+}
+
+long CmaFreeKb()
+{
+    return MeminfoKb("CmaFree:");
+}
+
+/*
+ * With the 384 MB pool (cma=384M, devices/dream2lte/device.json) the reserve is not checked: app windows no longer
+ * ask for scanout memory (only render_service's own full-screen buffers do), and CmaFree no longer means anything
+ * there, because the kernel lends free pool pages to movable memory and takes them back on allocation. If the pool
+ * really is full, CREATE_DUMB fails and the buffer goes to the heap as before.
+ */
+constexpr long BIG_CMA_KB = 384 * 1024;
+
+bool BigCmaPool()
+{
+    static long total = MeminfoKb("CmaTotal:");
+    return total >= BIG_CMA_KB;
 }
 
 int CardFd()
@@ -269,7 +288,7 @@ public:
         bool fb = (info.usage & HBM_USE_MEM_FB) != 0;
         bool scanout = fi.bitsPerPixel == 32 && fi.heightNum == fi.heightDen &&
             (fb || ((info.usage & HBM_USE_HW_COMPOSER) != 0 && fullScreen));
-        if (scanout && !fb) {
+        if (scanout && !fb && !BigCmaPool()) {
             long cmaFree = CmaFreeKb();
             if (cmaFree >= 0 && cmaFree < CMA_RESERVE_KB + static_cast<long>(size / 1024)) {
                 scanout = false; /* keep the reserve */

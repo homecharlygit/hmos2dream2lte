@@ -20,6 +20,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | LSE atomics emulation (`lse_emulate.c`) | ✅ LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}, SWP, CAS, CASP and LDAPR trapped at EL0 and redone with LDXR/STLXR loops; `src/tests/lse_test.c` passes (6 threads) |
 | CMA | ✅ 256 MB (Kconfig). `cma=512M` does not fit below 4 GB between the firmware carve-outs: the kernel then reserves none (no display, no MFC) |
 | modules (`kernel-out/modules`) | ✅ WiFi, Bluetooth, sound and MFC drivers, loaded from /vendor once their firmware is reachable |
+| BCM4774 sensor hub (`src/sensorhub`, `bcm4774.ko`, out of tree) | ✅ SPI transport (LH framing) and `/dev/bbd_*` for Broadcom's `lhd`; S2MPS17 LDO38 supply, 22 MHz bus (USI08 clock set in the DT), 180° RX sampling delay. See docs/SENSORS_PLAN.md |
 | AOD sensorhub emulation (`src/aod`, `aod_emu.ko`, out of tree) | ✅ `/dev/aod` for aod_service (ioctl protocol recovered from libaod_service), `aod_heap` dma-buf heap for its bitmaps, RTC alarm at every minute boundary while the AOD is up, `/dev/aod_display` for the composer (`aod_display.h`). Held awake about 70 ms per minute |
 
 ## Build pipeline
@@ -59,7 +60,10 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 14-boot-performance, 16-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |
 | MFC: VP9/VP8, encoders, zero-copy output | 🆕 | the MFC can do them; the OMX core has H.264/HEVC decoding with a CPU copy for now |
-| microphones, earpiece, calls, cameras, sensors, fingerprint, NFC, GPS | ❌ | not supported by the mainline kernel for this phone yet |
+| proximity | 🔧 | reported by the sensor VDI, not tested in a call yet |
+| gyroscope, compass, barometer, step counter | 🆕 | the hub has them; their data scales are still to be worked out |
+| GPS | 🆕 | same BCM4774 chip; needs Broadcom's `gpsd` and a GNSS HDI |
+| microphones, earpiece, calls, cameras, fingerprint, NFC | ❌ | not supported by the mainline kernel for this phone yet |
 
 ## Findings
 

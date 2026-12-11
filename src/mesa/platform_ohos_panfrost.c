@@ -198,6 +198,10 @@ ohos_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
                                    &fence_fd))
       return EGL_FALSE;
 
+   /* Hold the buffer until it is queued or cancelled: a client that resizes its window in between (ArkWeb) makes
+    * the window drop its cached buffers, and queueing the freed one crashed in ProducerSurface::FlushBuffer. */
+   NativeObjectReference(dri2_surf->buffer);
+
    close_in_fence_fd(dri2_surf);
    validate_fence_fd(fence_fd);
    dri2_surf->in_fence_fd = fence_fd;
@@ -235,6 +239,7 @@ ohos_window_enqueue_buffer(_EGLDisplay *disp,
 
    /* eglSwapBuffers already dropped the display lock (egl_relax) */
    ANativeWindow_queueBuffer(dri2_surf->window, dri2_surf->buffer, fence_fd);
+   NativeObjectUnreference(dri2_surf->buffer);
 
    dri2_surf->buffer = NULL;
    dri2_surf->back = NULL;
@@ -255,6 +260,7 @@ ohos_window_cancel_buffer(struct dri2_egl_surface *dri2_surf)
    dri2_surf->out_fence_fd = -1;
    int ret = ANativeWindow_cancelBuffer(dri2_surf->window, dri2_surf->buffer,
                                         fence_fd);
+   NativeObjectUnreference(dri2_surf->buffer);
    dri2_surf->buffer = NULL;
    if (ret < 0) {
       _eglLog(_EGL_WARNING, "ohos: NativeWindowCancelBuffer failed");

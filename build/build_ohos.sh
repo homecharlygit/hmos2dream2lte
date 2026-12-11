@@ -69,6 +69,14 @@ cp "$B/libhdi_sensor_impl.z.so" "$B/libhdi_motion_impl.z.so" "$P/32-sensorhub/fi
 $CC -o "$B/d2l_touchboost" "$S/perf/d2l_touchboost.c"; llvm-strip "$B/d2l_touchboost"
 mkdir -p "$P/16-touch-boost/files/bin"; cp "$B/d2l_touchboost" "$P/16-touch-boost/files/bin/"
 
+# ---- battery level daemon (patch 33-battery-level): uevents for the fuel gauge, which has no interrupt
+$CC -o "$B/d2l_battery" "$S/power/d2l_battery.c"; llvm-strip "$B/d2l_battery"
+mkdir -p "$P/33-battery-level/files/bin"; cp "$B/d2l_battery" "$P/33-battery-level/files/bin/"
+
+# ---- OpenCL stub (patch 53-opencl-stub): no vendor OpenCL on the Exynos, image processing falls back to the CPU
+$CC -shared -o "$B/libGLES_mali.so" "$S/stubs/opencl_stub.c" -Wl,-soname,libGLES_mali.so; llvm-strip "$B/libGLES_mali.so"
+mkdir -p "$P/53-opencl-stub/files/lib64/chipsetsdk"; cp "$B/libGLES_mali.so" "$P/53-opencl-stub/files/lib64/chipsetsdk/"
+
 # ---- user_auth CA stub
 $CXX -shared -o "$B/libuserauth_daemon.z.so" "$S/userauth/userauth_daemon_stub.cpp" -Wl,-soname,libuserauth_daemon.z.so -lc++ -lc
 llvm-strip "$B/libuserauth_daemon.z.so"; cp "$B/libuserauth_daemon.z.so" "$P/20-userauth-no-tee/files/lib64/"

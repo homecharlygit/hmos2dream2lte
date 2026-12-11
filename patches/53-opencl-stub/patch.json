@@ -1,7 +1,7 @@
 {
   "name": "OpenCL stub so image HDR/AI processing falls back to the CPU",
   "default": true,
-  "description": "libopencl_wrapper.so calls clGetPlatformIDs through a pointer it never checks. Huawei's GPU driver (libhvgr) cannot load on the Exynos/Mali panfrost stack, so the pointer stayed NULL and Gallery crashed (SIGSEGV pc 0 in libvideoprocessingengine SetupOpencl) on any photo that took the AI HDR path. This stub exports every OpenCL entry point the wrapper resolves and reports no platform.",
+  "description": "libopencl_wrapper.so calls clGetPlatformIDs through a pointer it never checks. Huawei's GPU driver (libhvgr) cannot load on the Exynos/Mali panfrost stack, so the pointer stayed NULL and Gallery crashed (SIGSEGV pc 0 in libvideoprocessingengine SetupOpencl) on any photo that took the AI HDR path. This stub exports every OpenCL entry point the wrapper resolves and reports no platform. Huawei's own OpenCL loader (/vendor/lib64/libOpenCL.so, used by libextream_vision_engine for image detail enhancement) loads /vendor/lib64/chipsetsdk/libOpenCL_impl.so, a link to libhvgr: it is pointed at this stub too, which exports all 292 entry points that loader looks up (with one missing it left the pointer NULL, and the Settings theme page crashed with SIGSEGV pc 0 in CLProcedure::InitPlatforms).",
   "vendor_files": [
     {
       "src": "files/lib64/chipsetsdk/libGLES_mali.so",
@@ -9,5 +9,11 @@
       "mode": "0644"
     }
   ],
-  "requires": []
+  "requires": [],
+  "vendor_symlinks": [
+    {
+      "dst": "lib64/chipsetsdk/libOpenCL_impl.so",
+      "target": "libGLES_mali.so"
+    }
+  ]
 }

@@ -1,0 +1,37 @@
+{
+  "name": "Battery level: status bar percentage follows the fuel gauge",
+  "default": true,
+  "requires": [],
+  "description": "The MAX17050 fuel gauge has no interrupt in the mainline device tree, so the kernel announced a battery change only when the charger changed it, and the status bar percentage stood still on battery. d2l_battery (src/power/d2l_battery.c, built by build/build_ohos.sh) runs as root, reads the level and charging status every 20 s and, when either changed, writes \"change\" to /sys/class/power_supply/battery/uevent, so the kernel sends the uevent the battery service waits for.",
+  "vendor_files": [
+    {
+      "src": "files/bin/d2l_battery",
+      "dst": "bin/d2l_battery",
+      "mode": "0755"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "start d2l_battery"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "d2l_battery",
+        "path": [
+          "/vendor/bin/d2l_battery"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "start-mode": "condition"
+      }
+    ]
+  }
+}

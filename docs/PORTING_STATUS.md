@@ -40,7 +40,7 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 |---|---|---|
 | 00-core | ✅ | fstab from device.json, `/dev/block/by-name` through `default_boot_device` |
 | 10-display-drm | ✅ | DRM/KMS composer on exynos-drm, allocator with CMA scanout buffers. The acquire fence fd is taken over from the composer service (a `dup()` leaked one fd per frame). render_service's full-screen buffers go to CMA (384 MB pool, `cma=384M`; the 96 MB reserve applies only to the old 256 MB pool, where CmaFree still means something). A single full-screen, unrotated, opaque layer (render_service's uni-render buffer) is scanned out directly instead of being redrawn into the client target: animations went from ~25-30 fps (the redraw queued on the GPU behind the next frame, each flip came late) to a steady 60 fps. A buffer that is not contiguous falls back to client composition for that frame; a non-contiguous client target is shown through a copy into two buffers the composer reserves at its first frame. On AOD minute ticks the composer redraws the clock digits from aod_service's bitmaps over a copy of the frame on the panel |
-| 11-gpu-mesa | ✅ | Mesa panfrost + G71 derivative fix, `persist.sys.graphic.GpuApitype 0` (no Vulkan driver) |
+| 11-gpu-mesa | ✅ | Mesa panfrost + G71 derivative fix, `persist.sys.graphic.GpuApitype 0` (no Vulkan driver). EGL skips context attributes it does not know (the browser's robustness ones gave black pages) and holds each dequeued window buffer until it is queued (the browser crashed in `ProducerSurface::FlushBuffer` after a resize) |
 | 15-no-crash-reboot, 20-userauth-no-tee, 21-huks-software, 46-pin-lock | ✅ | userspace only |
 | 37-kirin-daemons-off, 41-chipset-vsync-stub | ✅ | userspace only |
 | 50-remove-setup-wizard | ✅ | the setup wizard needs a network |
@@ -51,13 +51,14 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
 | 35-bluetooth | ✅ | hci0 through an HCI user channel, bridged to H4; address from EFS |
 | 12-no-cutout | ✅ | removes the Pura 70 camera hole from display_manager_config.xml: status bar and capsule laid out for the S8+ |
 | 38-hdc | ✅ | configfs gadget on the DWC3 (10c00000.usb) for hdcd, Developer Mode set at boot (HarmonyOS's own switch reboots into the updater, which is TWRP here). PC side: the OpenHarmony SDK's `toolchains/hdc` plus `tools/51-hdc.rules` |
-| 53-opencl-stub | ✅ | stub `libGLES_mali.so` for libopencl_wrapper (it called a NULL `clGetPlatformIDs`: the photo viewer crashed) |
+| 53-opencl-stub | ✅ | stub `libGLES_mali.so` for libopencl_wrapper (it called a NULL `clGetPlatformIDs`: the photo viewer crashed). It exports every `cl*` symbol of Huawei's OpenCL loader and `libOpenCL_impl.so` points to it: a missing symbol crashed Settings > Home screen & style |
 | 54-mfc-access | ✅ | `/dev/video0/1` for the codec service (0666 for now: the decoder runs in av_codec_service, uid 1013). `d2l_modules.sh` (30) already hands them over when s5p-mfc loads: the boot animation video is decoded on the MFC before boot completes, and it was skipped when the nodes were still closed |
 | 55-no-kirin-npu | ✅ | stub `libneural_network_runtime_ext.so`: NNRt no longer loads the HiAI plugin (FP16 code, SIGILL) |
 | 56-hdr-photos-off | ✅ | `const.display.hdr_picture_support=false` (sys_prod hook), `rosen.hdrimage.enable=0`, `const.theme.cammover.enabled=false` (the wallpaper depth effect searched for a Kirin NPU and crashed) |
 | 57-mfc-omx | ✅ | OMX core with MFC H.264/HEVC decoders replacing Huawei's `libOMX_Core.z.so`, see docs/MFC_CODEC_PLAN.md. It offers no hardware decoder when `/dev/video0` cannot be opened (the software decoder is used), and reports the real visible crop after the first frame |
 | 60-debug-tools | ✅ | off by default |
-| 16-touch-boost | 🔧 | `d2l_touchboost` (root) raises the minimum clocks from the first touch until 1.5 s after the last: little 1248 MHz, big 1469 MHz, Mali-G71 546 MHz (its top step). App open/close animations are GPU-bound (about 18 ms of GPU work per frame at 1440x2960) and panfrost's simple_ondemand (upthreshold 45) kept the GPU at 260 MHz during them, at 20-28 fps. Scrolling user-confirmed smoother with the first version (455 MHz, 1 s). HarmonyOS's own boosts go to Huawei's perfgenius, which fails on the Exynos (rewriting socperf's resource files for the Exynos did not help). Installed in place on HMOS_VENDOR; smoothness not confirmed yet |
+| 16-touch-boost | 🔧 | `d2l_touchboost` (root) raises the minimum clocks from the first touch until 1.5 s after the last: little 1248 MHz, big 1469 MHz, Mali-G71 546 MHz (its top step). App open/close animations are GPU-bound (about 18 ms of GPU work per frame at 1440x2960) and panfrost's simple_ondemand (upthreshold 45) kept the GPU at 260 MHz during them, at 20-28 fps. Scrolling user-confirmed smoother with the first version (455 MHz, 1 s). HarmonyOS's own boosts go to Huawei's perfgenius, which fails on the Exynos (rewriting socperf's resource files for the Exynos did not help). With direct scanout (patch 10) animations are at 60 fps, user-confirmed smooth |
+| 33-battery-level | 🔧 | The MAX17050 fuel gauge has no interrupt in the device tree, so the kernel announced battery changes only on charger changes and the status bar percentage stood still on battery. `d2l_battery` (root) checks level and status every 20 s and writes `change` to the battery's uevent file when either moved. Installed in place; not confirmed on battery yet |
 | 14-boot-performance, 36-thermal | 🆕 | mainline cpufreq/devfreq/thermal paths |
 | 38-usb | 🆕 | mainline dwc3 gadget: hdc over configfs |
 | MFC: VP9/VP8, encoders, zero-copy output | 🆕 | the MFC can do them; the OMX core has H.264/HEVC decoding with a CPU copy for now |
@@ -86,4 +87,8 @@ Legend: ✅ works on the phone · 🔧 written and built, being tested · 🆕 s
   boot and the panel froze when the target fell back to the heap.
 - render_service switches the framebuffer to RGBA_1010102 for HDR photos; the DECON scans out only 8-bit RGB formats.
 - Huawei's libraries are built for ARMv8.2 (LSE atomics, FP16); the Exynos 8895 is ARMv8.0.
+- The browser's web engine (`libarkweb_engine.so`, in the arkwebcore app) has 7 ARMv8.3 pointer-authentication
+  instructions outside the hint space, which trap here (SIGILL when the browser loads a page). Replacing them with
+  their hint forms, `ret`, `nop` or `eor` makes it work; this is done by hand on the phone and not yet in the ROM
+  build. The engine also has ARMv8.2 dot-product and two ARMv8.4 `ldapurh` instructions that no page has hit yet.
 - The OMX core is loaded by av_codec_service (passthrough codec HDI), not by codec_host.

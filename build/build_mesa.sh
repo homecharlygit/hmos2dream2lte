@@ -54,6 +54,17 @@ def hdr(s):
     return s
 sub('src/egl/drivers/dri2/egl_dri2.h', hdr)
 # mesa_clc against a newer host LLVM (22+): TargetRegistry::lookupTarget takes a Triple
+# Context attributes Mesa does not know (ArkWeb's GPU thread asked for one and got EGL_BAD_ATTRIBUTE, so every web
+# page stayed black): log them at warning level (hilog) and skip them, except the version/profile ones
+sub('src/egl/main/eglcontext.c', lambda s: s if 'ohos: ignoring context attribute' in s else s.replace(
+    '      if (err != EGL_SUCCESS) {\n         _eglLog(_EGL_DEBUG, "bad context attribute 0x%04x", attr);\n         break;\n      }',
+    '      if (err == EGL_BAD_ATTRIBUTE && attr != EGL_CONTEXT_MAJOR_VERSION_KHR &&\n'
+    '          attr != EGL_CONTEXT_MINOR_VERSION_KHR && attr != EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR) {\n'
+    '         _eglLog(_EGL_WARNING, "ohos: ignoring context attribute 0x%04x = 0x%x", attr, val);\n'
+    '         err = EGL_SUCCESS;\n'
+    '         continue;\n'
+    '      }\n'
+    '      if (err != EGL_SUCCESS) {\n         _eglLog(_EGL_WARNING, "bad context attribute 0x%04x = 0x%x", attr, val);\n         break;\n      }', 1))
 sub('src/compiler/clc/clc_helpers.cpp', lambda s: s if 'lookupTarget(llvm::Triple(triple)' in s else
     s.replace('auto target = TargetRegistry::lookupTarget(triple, error_msg);',
               '#if LLVM_VERSION_MAJOR >= 22\n      auto target = TargetRegistry::lookupTarget(llvm::Triple(triple), error_msg);\n#else\n      auto target = TargetRegistry::lookupTarget(triple, error_msg);\n#endif'))

@@ -1,4 +1,4 @@
-From 5f8d2086efb7af9741cb98888c2ec587404bd8d3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: hmos2dream2lte build <build@localhost>
 Date: Thu, 3 Dec 2026 18:05:58 -0600
 Subject: [PATCH] ohos: OpenHarmony/HarmonyOS userspace support for dream2lte
@@ -56,6 +56,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/leds/Makefile                         |   1 +
  drivers/leds/leds-max77865-haptic.c           | 191 +++++
  .../broadcom/brcm80211/brcmfmac/cfg80211.c    |  14 +-
+ .../broadcom/brcm80211/brcmfmac/msgbuf.c      |  18 +
  .../broadcom/brcm80211/brcmfmac/pcie.c        |  29 +
  drivers/ohos/Kconfig                          |  80 ++
  drivers/ohos/Makefile                         |   3 +
@@ -87,10 +88,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  kernel/reboot.c                               |  32 +
  kernel/sched/core.c                           |   9 +
  mm/Makefile                                   |   1 +
- mm/ohos_memcg.c                               | 107 +++
+ mm/ohos_memcg.c                               | 125 +++
  security/selinux/selinuxfs.c                  |  19 +
  sound/soc/samsung/exynos8895-abox.c           |  17 +
- 67 files changed, 4521 insertions(+), 186 deletions(-)
+ 68 files changed, 4557 insertions(+), 186 deletions(-)
  create mode 100644 arch/arm64/kernel/lse_emulate.c
  create mode 100644 drivers/accesstokenid/Kconfig
  create mode 100644 drivers/accesstokenid/Makefile
@@ -3897,6 +3898,42 @@ index 872c48806..42aff2726 100644
  				  notify_capability, notify_interval,
  				  notify_ie, notify_ielen, notify_signal,
  				  GFP_KERNEL);
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
+index 069ba7016..a113caa87 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
+@@ -246,6 +246,7 @@ struct brcmf_msgbuf {
+ 	u32 cur_ioctlrespbuf;
+ 	u32 max_eventbuf;
+ 	u32 cur_eventbuf;
++	unsigned long refill_retry;
+ 
+ 	void *ioctbuf;
+ 	dma_addr_t ioctbuf_handle;
+@@ -1418,6 +1419,23 @@ int brcmf_proto_msgbuf_rx_trigger(struct device *dev)
+ 	buf = msgbuf->commonrings[BRCMF_D2H_MSGRING_CONTROL_COMPLETE];
+ 	brcmf_msgbuf_process_rx(msgbuf, buf);
+ 
++	/*
++	 * Buffers are only refilled when the firmware hands some back. If an
++	 * atomic SKB allocation failed under memory pressure, a ring can run
++	 * dry and nothing ever arrives again (WiFi associated, no data). Top
++	 * the rings up from every interrupt (TX completions keep coming), at
++	 * most every 100 ms while short.
++	 */
++	if ((msgbuf->rxbufpost < msgbuf->max_rxbufpost ||
++	     msgbuf->cur_eventbuf < msgbuf->max_eventbuf ||
++	     msgbuf->cur_ioctlrespbuf < msgbuf->max_ioctlrespbuf) &&
++	    time_after_eq(jiffies, msgbuf->refill_retry)) {
++		msgbuf->refill_retry = jiffies + msecs_to_jiffies(100);
++		brcmf_msgbuf_rxbuf_data_fill(msgbuf);
++		brcmf_msgbuf_rxbuf_event_post(msgbuf);
++		brcmf_msgbuf_rxbuf_ioctlresp_post(msgbuf);
++	}
++
+ 	for_each_set_bit(flowid, msgbuf->txstatus_done_map,
+ 			 msgbuf->max_flowrings) {
+ 		clear_bit(flowid, msgbuf->txstatus_done_map);
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
 index b226faa8e..4225bf7a1 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c
@@ -5688,10 +5725,10 @@ index 1aef2124e..21b28b31e 100644
  obj-$(CONFIG_MEMCG) += bpf_memcontrol.o
 diff --git a/mm/ohos_memcg.c b/mm/ohos_memcg.c
 new file mode 100644
-index 000000000..5c23dee76
+index 000000000..c18705ec9
 --- /dev/null
 +++ b/mm/ohos_memcg.c
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,125 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HarmonyOS memmgrservice configures the hyperhold/zswapd extensions of the
@@ -5750,6 +5787,24 @@ index 000000000..5c23dee76
 +	return nbytes;
 +}
 +
++/*
++ * "mem2zram zram2ufs refault": memmgrservice reads the three back through
++ * the same file and fails its init if they differ from what it wrote.
++ */
++static ssize_t hmos_memcg_ratios_write(struct kernfs_open_file *of, char *buf,
++				       size_t nbytes, loff_t off)
++{
++	struct mem_cgroup *memcg = mem_cgroup_from_css(of_css(of));
++	unsigned long long v[3] = { 0, 0, 0 };
++
++	if (sscanf(strstrip(buf), "%llu %llu %llu", &v[0], &v[1], &v[2]) < 1)
++		return -EINVAL;
++	memcg->hmos_vals[1] = v[0];
++	memcg->hmos_vals[2] = v[1];
++	memcg->hmos_vals[3] = v[2];
++	return nbytes;
++}
++
 +static int hmos_memcg_info_show(struct seq_file *m, void *v)
 +{
 +	struct mem_cgroup *memcg = mem_cgroup_from_css(seq_css(m));
@@ -5788,7 +5843,7 @@ index 000000000..5c23dee76
 +	HMOS_MEMCG_VAL("total_info_per_app", 22),
 +	HMOS_MEMCG_VAL("zswapd_max_reclaim_size", 23),
 +	{ .name = "zswapd_single_memcg_param", .seq_show = hmos_memcg_info_show,
-+	  .write = hmos_memcg_val_write, .private = 1 },
++	  .write = hmos_memcg_ratios_write },
 +	{ }	/* terminate */
 +};
 +

@@ -41,3 +41,35 @@ ERR(clReleaseCommandQueue) ERR(clReleaseContext) ERR(clReleaseDevice) ERR(clRele
 ERR(clReleaseMemObject) ERR(clReleaseProgram) ERR(clRetainCommandQueue) ERR(clRetainContext) ERR(clRetainDevice)
 ERR(clRetainEvent) ERR(clRetainKernel) ERR(clRetainMemObject) ERR(clRetainProgram) ERR(clSetKernelArg)
 ERR(clSetKernelArgSVMPointer) ERR(clWaitForEvents)
+
+/* The rest of what Huawei's OpenCL loader (/vendor/lib64/libOpenCL.so) looks up in
+ * /vendor/lib64/chipsetsdk/libOpenCL_impl.so, which patch 53 points at this library: with any symbol missing
+ * the loader leaves its pointer NULL, and libextream_vision_engine (image detail enhancement, the Settings theme
+ * page) crashed calling clGetPlatformIDs through it. */
+NUL(clCreateBufferWithProperties) NUL(clCreateEventFromEGLSyncKHR) NUL(clCreateEventFromGLsyncKHR)
+NUL(clCreateFromEGLImageKHR) NUL(clCreateFromGLBuffer) NUL(clCreateFromGLRenderbuffer) NUL(clCreateFromGLTexture)
+NUL(clCreateFromGLTexture2D) NUL(clCreateFromGLTexture3D) NUL(clCreateImageWithProperties) NUL(clCreatePipe)
+NUL(clCreateProgramWithBuiltInKernels) NUL(clCreateProgramWithILKHR) NUL(clCreateSampler)
+NUL(clCreateSamplerWithProperties) NUL(clCreateSubBuffer) NUL(clCreateUserEvent)
+NUL(clGetExtensionFunctionAddressForPlatform) NUL(clImportMemoryARM) NUL(clSVMAllocARM)
+ERR(clCloneKernel) ERR(clCompileProgram) ERR(clCreateKernelsInProgram) ERR(clCreateSubDevices)
+ERR(clCreateSubDevicesEXT) ERR(clEnqueueAcquireEGLObjectsKHR) ERR(clEnqueueAcquireGLObjects) ERR(clEnqueueBarrier)
+ERR(clEnqueueBarrierWithWaitList) ERR(clEnqueueCopyBuffer) ERR(clEnqueueCopyBufferRect) ERR(clEnqueueFillBuffer)
+ERR(clEnqueueMarker) ERR(clEnqueueMarkerWithWaitList) ERR(clEnqueueMigrateMemObjects) ERR(clEnqueueNativeKernel)
+ERR(clEnqueueReleaseEGLObjectsKHR) ERR(clEnqueueReleaseGLObjects) ERR(clEnqueueSVMFree) ERR(clEnqueueSVMFreeARM)
+ERR(clEnqueueSVMMapARM) ERR(clEnqueueSVMMemcpy) ERR(clEnqueueSVMMemcpyARM) ERR(clEnqueueSVMMemFill)
+ERR(clEnqueueSVMMemFillARM) ERR(clEnqueueSVMMigrateMem) ERR(clEnqueueSVMUnmapARM) ERR(clEnqueueTask)
+ERR(clEnqueueWaitForEvents) ERR(clEnqueueWriteBufferRect) ERR(clGetDeviceAndHostTimer)
+ERR(clGetDeviceImageInfoQCOM) ERR(clGetGLContextInfoKHR) ERR(clGetGLObjectInfo) ERR(clGetGLTextureInfo)
+ERR(clGetHostTimer) ERR(clGetKernelArgInfo) ERR(clGetKernelInfo) ERR(clGetKernelSubGroupInfo)
+ERR(clGetKernelSubGroupInfoKHR) ERR(clGetMemObjectInfo) ERR(clGetPipeInfo) ERR(clGetSamplerInfo)
+ERR(clGetSupportedImageFormats) ERR(clLinkProgram) ERR(clReleaseDeviceEXT)
+ERR(clReleaseSampler) ERR(clRetainDeviceEXT) ERR(clRetainSampler) ERR(clSetContextDestructorCallback)
+ERR(clSetDefaultDeviceCommandQueue) ERR(clSetEventCallback) ERR(clSetKernelArgSVMPointerARM)
+ERR(clSetKernelExecInfo) ERR(clSetKernelExecInfoARM) ERR(clSetMemObjectDestructorCallback)
+ERR(clSetProgramReleaseCallback) ERR(clSetProgramSpecializationConstant) ERR(clSetUserEventStatus)
+ERR(clSVMFreeARM) ERR(clTerminateContextKHR) ERR(clUnloadCompiler) ERR(clUnloadPlatformCompiler)
+API int clIcdGetPlatformIDsKHR(unsigned num_entries, void **platforms, unsigned *num_platforms)
+{
+    return clGetPlatformIDs(num_entries, platforms, num_platforms);
+}

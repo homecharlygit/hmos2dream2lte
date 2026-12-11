@@ -57,7 +57,7 @@ to the 7.3 APIs, plus the dream2lte fixes (uname release override, touchscreen r
 | `BINDER_SENDER_INFO` | binder `FEATURE_SET`, `GET_ACCESS_TOKEN`, `GET_SENDER_INFO` ioctls, one-way sender pid | uses `t->from_pid/from_tid` |
 | `OHOS_FS_EMU` | emulates hmdfs/sharefs mounts for storage_daemon with bind mounts | `path_mount`, `kern_path`, `filename_mkdirat` (no `set_fs`) |
 | `OHOS_FSVERITY_STUB` | accepts the fs-verity / code-sign enable ioctls | installd enables code signing |
-| `OHOS_MEMCG_KNOBS` | HarmonyOS memmgr files in memcg v1 (`memory.name`, app score, hyperhold knobs) | `cgroup_add_legacy_cftypes` |
+| `OHOS_MEMCG_KNOBS` | HarmonyOS memmgr files in memcg v1 (`memory.name`, app score, hyperhold knobs). `zswapd_single_memcg_param` keeps all three ratios: memmgrservice reads them back and, on a mismatch, never registers SA 1909, and SceneBoard then waits 1.2 s for it twice per app launch | `cgroup_add_legacy_cftypes` |
 | `OHOS_DRM_AUTH_ALL` | every DRM file is authenticated; HALs can take and drop master | composer_host and render_service share card0 |
 | `OHOS_BRINGUP_NOREBOOT` | `hmos.noreboot=1`: userspace reboot requests are logged and ignored | bring-up |
 | `OHOS_BRINGUP_PERMISSIVE` | `hmos.permissive=1`: SELinux cannot be switched to enforcing | `enforcing_enabled()` |
@@ -74,10 +74,15 @@ required option is missing.
 console=tty0 loglevel=4 panic=10 log_buf_len=4M printk.devkmsg=on pstore.compress=none
 clk_ignore_unused pd_ignore_unused hardware=samsungexynos8895 default_boot_device=soc@0/11120000.ufs
 loop.max_part=7 enforcing=0 audit=0 hmos.permissive=1 hmos.noreboot=1 firmware_class.path=/vendor/firmware cma=384M
+sysctl.vm.min_free_kbytes=65536
 ```
 
 - `cma=384M` (the config default is 256 MB): render_service's full-screen buffers are scanned out directly
   (composer, patch 10) and must be contiguous; free pool pages are lent to movable memory, so the cost is small.
+- `sysctl.vm.min_free_kbytes=65536` (THP had set 45 MB): brcmfmac allocates its receive buffers atomically, and
+  CMA pages cannot serve those. Its rings are also topped up from every interrupt (OpenHarmony kernel patch,
+  `brcmf_proto_msgbuf_rx_trigger`): upstream refills only when buffers come back, so one failed allocation left
+  WiFi associated with no data coming in.
 
 - `hardware=` sets `ohos.boot.hardware`, which init uses to pick `/vendor/etc/init.<hardware>.cfg` and
   `fstab.<hardware>`.

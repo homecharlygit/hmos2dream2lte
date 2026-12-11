@@ -20,6 +20,7 @@
 | `src/sensors/compat`, `src/sensors/sweet_fastrpc.c`, `patches/34-sensors-pd/files` | linux-msm hexagonrpc + shim for the downstream adsprpc driver | GPL-3.0 |
 | `src/sensors/sweet_sensors_vdi.cpp`, `patches/39-sensors-hal/files` | this project | Apache-2.0 |
 | `src/perf/d2l_touchboost.c`, `patches/16-touch-boost/files` | this project | Apache-2.0 |
+| `src/power/d2l_battery.c`, `patches/33-battery-level/files` | this project | Apache-2.0 |
 | `src/sensors/d2l_sensors_vdi.cpp`, `src/sensors/d2l_motion_vdi.cpp`, `src/sensors/tools`, `patches/32-sensorhub/files` | this project | Apache-2.0 |
 | `src/sensors/motion_vdi` | OpenHarmony (drivers_peripheral) | Apache-2.0 |
 | `src/sensors/vdi` | OpenHarmony drivers_peripheral sensors VDI headers | Apache-2.0 |
